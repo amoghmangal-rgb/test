@@ -1,0 +1,2559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Diamond Miner Tycoon - Geology & Gemology Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #090d16;
+            font-family: 'Inter', sans-serif;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #app-shell {
+            position: relative;
+            width: 100%; height: 100%;
+            max-width: 540px;
+            background: #141b29;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.9), 0 0 0 2px #1e293b;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: pointer;
+        }
+        .font-game { font-family: 'Fredoka', sans-serif; }
+        .modal-backdrop {
+            position: absolute; inset: 0;
+            background: rgba(9, 13, 22, 0.84);
+            backdrop-filter: blur(6px);
+            display: flex; align-items: center; justify-content: center;
+            padding: 14px; z-index: 40;
+            animation: fadeIn 0.16s ease-out;
+        }
+        .modal-backdrop.hidden { display: none; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); border-radius: 99px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 99px; }
+    </style>
+</head>
+<body>
+<div id="app-shell">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- MODAL OVERLAY CONTAINER (Quiz, Notes, Worlds, Tools, Settings, Offline) -->
+    <div id="modalBackdrop" class="modal-backdrop hidden">
+        <div id="modalCard" class="w-full max-w-md bg-slate-900 border-2 border-slate-700 rounded-2xl shadow-2xl overflow-hidden text-slate-100 flex flex-col max-h-[88vh]">
+            <div id="modalHeader" class="px-4 py-3 bg-gradient-to-r from-sky-700 via-blue-700 to-indigo-800 border-b-2 border-slate-950 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span id="modalIcon" class="text-xl">💎</span>
+                    <h2 id="modalTitle" class="font-game text-lg font-bold tracking-wide text-white drop-shadow">Title</h2>
+                </div>
+                <button id="modalCloseBtn" class="w-8 h-8 rounded-xl bg-rose-500 hover:bg-rose-400 active:scale-95 border-2 border-slate-950 text-white font-bold flex items-center justify-center shadow">✕</button>
+            </div>
+            <div id="modalBody" class="p-4 overflow-y-auto custom-scroll space-y-3 text-sm"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. PROCEDURAL WEB AUDIO SYNTHESIZER (Zero External Sound Assets)
+    // =========================================================================
+    const AudioFX = (() => {
+        let ctx = null;
+        let muted = false;
+
+        function ensureCtx() {
+            if (!ctx && !muted) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) ctx = new AC();
+            }
+            if (ctx && ctx.state === 'suspended') ctx.resume();
+        }
+
+        function playTone(freq, type, duration, vol = 0.08, slideTo = null) {
+            if (muted) return;
+            try {
+                ensureCtx();
+                if (!ctx) return;
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (_) {}
+        }
+
+        return {
+            isMuted: () => muted,
+            toggleMute: () => { muted = !muted; return muted; },
+            click: () => playTone(520, 'triangle', 0.06, 0.06, 680),
+            pickaxe: () => playTone(215, 'square', 0.045, 0.024, 105),
+            upgrade: () => {
+                playTone(440, 'triangle', 0.09, 0.09, 660);
+                setTimeout(() => playTone(660, 'triangle', 0.14, 0.09, 880), 70);
+            },
+            cash: () => {
+                playTone(780, 'sine', 0.08, 0.07, 1040);
+                setTimeout(() => playTone(1040, 'sine', 0.12, 0.07, 1320), 55);
+            },
+            correct: () => {
+                playTone(523.25, 'triangle', 0.1, 0.1);
+                setTimeout(() => playTone(659.25, 'triangle', 0.1, 0.1), 80);
+                setTimeout(() => playTone(783.99, 'triangle', 0.18, 0.1), 160);
+            },
+            wrong: () => playTone(210, 'sawtooth', 0.22, 0.08, 130),
+            nightStart: () => {
+                playTone(330, 'sine', 0.25, 0.09, 495);
+                setTimeout(() => playTone(495, 'sine', 0.35, 0.09, 660), 180);
+            }
+        };
+    })();
+
+    // =========================================================================
+    // 2. EDUCATIONAL WORKSHEET CURRICULUM (55 QUESTIONS ACROSS 3 COLUMNS)
+    // =========================================================================
+    const RAW_QUESTIONS = [
+        // --- COLUMN 1: PRODUCTION & CONSUMPTION (20 Questions) ---
+        { col: 'Col 1 • Production', q: 'How long ago were natural diamonds formed deep inside the Earth?', a: ['1 to 3 billion years ago', '10 to 50 thousand years ago', '500 to 800 years ago', '2 to 5 million years ago'], c: 0 },
+        { col: 'Col 1 • Production', q: 'What two extreme geological conditions are required to form natural diamonds?', a: ['Low pressure and freezing cold', 'High pressure and high temperature', 'Ocean waves and wind erosion', 'Low temperature and volcanic ash'], c: 1 },
+        { col: 'Col 1 • Production', q: 'Which two main mining methods are used to extract diamonds from the Earth?', a: ['Solar evaporation and cloud seeding', 'Deep-sea trawling and river panning only', 'Surface mines and underground mines', 'Fracking and timber harvesting'], c: 2 },
+        { col: 'Col 1 • Production', q: 'Which three countries produce the largest share of the world’s diamonds?', a: ['Japan, Germany, and France', 'Brazil, Mexico, and Spain', 'Norway, Sweden, and Italy', 'Russia, Canada, and South Africa'], c: 3 },
+        { col: 'Col 1 • Consumption', q: 'What are the two primary ways diamonds are consumed globally?', a: ['Jewelry and industrial cutting/drilling tools', 'Agricultural fertilizer and livestock feed', 'Textile weaving and paper bleaching', 'Fuel combustion and water filtration'], c: 0 },
+        { col: 'Col 1 • Production', q: 'Why are diamonds useful in industrial manufacturing and construction?', a: ['They dissolve easily in tap water', 'They are the hardest known natural mineral', 'They conduct electricity better than copper', 'They melt at room temperature'], c: 1 },
+        { col: 'Col 1 • Production', q: 'What volcanic rock formations commonly carry diamonds from the mantle toward the surface?', a: ['Limestone caves', 'Sandstone dunes', 'Kimberlite pipes', 'Coral reefs'], c: 2 },
+        { col: 'Col 1 • Production', q: 'What is a large surface diamond mine commonly shaped like?', a: ['A tall glass skyscraper', 'An underwater pipeline', 'A flat solar farm', 'A massive terraced open-pit crater'], c: 3 },
+        { col: 'Col 1 • Production', q: 'When near-surface diamond ore is exhausted, how do mining companies continue extraction?', a: ['By digging deep underground mines and tunnels', 'By harvesting diamonds from tree bark', 'By filtering atmospheric air', 'By freezing seawater into icebergs'], c: 0 },
+        { col: 'Col 1 • Production', q: 'Which element are pure diamonds chemically composed of?', a: ['Compressed silicon', 'Crystallized carbon', 'Refined aluminum', 'Oxidized iron'], c: 1 },
+        { col: 'Col 1 • Production', q: 'Among Russia, Canada, and South Africa, which nation is located in North America?', a: ['South Africa', 'Russia', 'Canada', 'None of them'], c: 2 },
+        { col: 'Col 1 • Production', q: 'Why do diamond mines require massive rock excavation for small yields?', a: ['Diamonds float on top of soil', 'Every boulder is 100% solid diamond', 'Diamonds grow overnight in topsoil', 'Tons of ore must be processed to recover a few carats'], c: 3 },
+        { col: 'Col 1 • Consumption', q: 'What happens to rough diamonds before they are sold in jewelry stores?', a: ['They are cut and polished to maximize brilliance', 'They are melted and poured into molds', 'They are painted with metallic dye', 'They are soaked in acid to soften them'], c: 0 },
+        { col: 'Col 1 • Production', q: 'In which layer of the Earth do natural diamonds crystallize before volcanic eruptions bring them up?', a: ['The upper atmosphere', 'The Earth’s mantle', 'The ocean floor silt', 'The outer crust topsoil'], c: 1 },
+        { col: 'Col 1 • Production', q: 'Which major diamond-producing country operates mines in sub-arctic regions like the Northwest Territories?', a: ['South Africa', 'Australia', 'Canada', 'Brazil'], c: 2 },
+        { col: 'Col 1 • Production', q: 'Historic open-pit diamond mining in Kimberley is located in which top-producing nation?', a: ['Russia', 'Canada', 'Norway', 'South Africa'], c: 3 },
+        { col: 'Col 1 • Production', q: 'Large Siberian diamond craters like Mirny are located in which top-producing country?', a: ['Russia', 'South Africa', 'Canada', 'Chile'], c: 0 },
+        { col: 'Col 1 • Consumption', q: 'Rough, lower-clarity diamonds that are unsuitable for gemstones are primarily used for:', a: ['Food seasoning', 'Industrial saws, drill bits, and abrasives', 'Clothing insulation', 'Battery acid'], c: 1 },
+        { col: 'Col 1 • Production', q: 'How old are most natural diamonds compared to the first dinosaurs (~230 million years ago)?', a: ['Much younger than dinosaurs', 'The exact same age as dinosaurs', 'Significantly older (1 to 3 billion years old)', 'Formed after the Ice Age'], c: 2 },
+        { col: 'Col 1 • Production', q: 'Which pairing accurately lists both extraction methods from the study sheet?', a: ['Windmills and solar panels', 'Desalination and dredging', 'Logging and quarrying marble', 'Surface mines and underground mines'], c: 3 },
+
+        // --- COLUMN 2: SOCIAL, ENVIRONMENTAL & ECONOMIC IMPACTS (18 Questions) ---
+        { col: 'Col 2 • Social Impact', q: 'What major social impact is highlighted on the worksheet regarding diamond mining?', a: ['Conflict (violence and wars funded by diamond sales)', 'Universal free housing for all citizens', 'Elimination of all global poverty', 'Increased local rainfall'], c: 0 },
+        { col: 'Col 2 • Environmental Impact', q: 'What major environmental impact is specifically listed on the study worksheet?', a: ['Expansion of tropical rainforests', 'Water pollution from mining runoff and chemicals', 'Cooling of global ocean temperatures', 'Creation of fertile farmland'], c: 1 },
+        { col: 'Col 2 • Economic Impact', q: 'Which two positive economic impacts of the diamond industry are listed on the worksheet?', a: ['Free electricity and zero taxes', 'Lower food prices and free transit', 'National wealth and global jobs', 'Elimination of national debt overnight'], c: 2 },
+        { col: 'Col 2 • Social Impact', q: 'What term describes rough diamonds mined in war zones and sold to finance armed conflict?', a: ['Solar diamonds', 'Glacier diamonds', 'Artisan pebbles', 'Conflict diamonds (blood diamonds)'], c: 3 },
+        { col: 'Col 2 • Environmental Impact', q: 'How does open-pit surface diamond mining affect surrounding rivers and groundwater?', a: ['Tailings and sediment runoff can cause water pollution', 'It purifies river water into drinking water', 'It increases native salmon populations', 'It has zero contact with the water table'], c: 0 },
+        { col: 'Col 2 • Economic Impact', q: 'How does diamond production contribute to "national wealth" in producing countries?', a: ['By eliminating the need for schools', 'Through export revenues, mining royalties, and taxes', 'By printing paper currency in mines', 'By replacing all farming'], c: 1 },
+        { col: 'Col 2 • Economic Impact', q: 'Where are "global jobs" created across the diamond supply chain?', a: ['Only inside underground tunnels', 'Only in shipping ports', 'Across mining, sorting, cutting, polishing, and retail', 'Only in government offices'], c: 2 },
+        { col: 'Col 2 • Social Impact', q: 'Besides armed conflict, what social harm can poorly regulated diamond mining cause local communities?', a: ['Guaranteed lifetime pensions', 'Free university degrees', 'Cleaner neighborhood parks', 'Displacement of communities and unsafe working conditions'], c: 3 },
+        { col: 'Col 2 • Environmental Impact', q: 'Why do large surface diamond mines leave a lasting visual and ecological footprint?', a: ['They excavate colossal open craters and disturb habitats', 'They are built entirely out of biodegradable wood', 'They float above the clouds', 'They shrink in size every year naturally'], c: 0 },
+        { col: 'Col 2 • Economic Impact', q: 'Which category of impact includes both "National wealth" and "Global jobs"?', a: ['Atmospheric impacts', 'Economic impacts', 'Astronomical impacts', 'Botanical impacts'], c: 1 },
+        { col: 'Col 2 • Environmental Impact', q: 'Which category of impact includes "Water pollution"?', a: ['Cultural impacts', 'Financial impacts', 'Environmental impacts', 'Digital impacts'], c: 2 },
+        { col: 'Col 2 • Social Impact', q: 'Which category of impact includes "Conflict" over diamond resources?', a: ['Geological impacts', 'Mechanical impacts', 'Aerodynamic impacts', 'Social impacts'], c: 3 },
+        { col: 'Col 2 • Environmental Impact', q: 'What happens to local aquatic ecosystems when mine wastewater is not properly treated?', a: ['Heavy metals and silt pollute waterways and harm wildlife', 'Fish grow twice as fast', 'Coral reefs expand inland', 'Water becomes crystal clear and sterile'], c: 0 },
+        { col: 'Col 2 • Economic Impact', q: 'In countries like Botswana and South Africa, how can diamond wealth benefit public infrastructure?', a: ['By banning all road construction', 'By funding roads, hospitals, and schools via export taxes', 'By closing public libraries', 'By reducing international trade'], c: 1 },
+        { col: 'Col 2 • Social Impact', q: 'Why can high-value diamond deposits trigger conflict in unstable regions?', a: ['Diamonds are too heavy to transport', 'Nobody wants to buy gemstones', 'Armed factions compete to control lucrative mines for funding', 'Diamonds expire after 24 hours'], c: 2 },
+        { col: 'Col 2 • Environmental Impact', q: 'Removing millions of tons of soil and rock during surface mining directly causes:', a: ['Increased forest canopy', 'Rapid glacier formation', 'Higher soil fertility', 'Land degradation and wildlife habitat loss'], c: 3 },
+        { col: 'Col 2 • Economic Impact', q: 'Why is the diamond industry considered a source of "global" jobs rather than just local jobs?', a: ['Diamonds are mined in one country, cut in another, and sold worldwide', 'Every country has an active diamond volcano', 'All miners work from home online', 'Diamonds are only sold inside the mine'], c: 0 },
+        { col: 'Col 2 • Social & Env Impact', q: 'Which statement best summarizes the trade-off of diamond mining on the worksheet?', a: ['It creates zero jobs and zero wealth', 'It generates national wealth & jobs, but risks conflict & water pollution', 'It causes no environmental harm anywhere', 'It only benefits hobbyists'], c: 1 },
+
+        // --- COLUMN 3: APPROACHES & ORGANISATIONS TO LIMIT IMPACTS (17 Questions) ---
+        { col: 'Col 3 • Solutions', q: 'Which sustainable jewelry approach on the worksheet reduces demand for newly mined diamonds?', a: ['Throwing old rings into landfills', 'Burning vintage jewelry', 'Repurposed jewelry (reusing and resetting existing diamonds)', 'Double-mining every crater'], c: 2 },
+        { col: 'Col 3 • Solutions', q: 'What workplace protections are listed on the worksheet to limit social harm in diamond production?', a: ['Eliminating all safety helmets', 'Extending shifts to 24 hours', 'Banning medical checkups', 'Labour rights and human rights'], c: 3 },
+        { col: 'Col 3 • Solutions', q: 'What overarching corporate standard on the worksheet helps limit negative diamond impacts?', a: ['Ethical business practices', 'Secretive unverified supply chains', 'Dumping waste into rivers', 'Ignoring worker complaints'], c: 0 },
+        { col: 'Col 3 • Solutions', q: 'How does "repurposed jewelry" help protect the environment?', a: ['It requires digging deeper open-pit mines', 'It avoids new land excavation and water pollution by reusing existing gems', 'It uses more toxic chemicals than mining', 'It increases river sediment runoff'], c: 1 },
+        { col: 'Col 3 • Solutions', q: 'What international certification scheme was created to stop conflict diamonds from entering the legitimate market?', a: ['The Antarctic Fishing Treaty', 'The Space Station Accord', 'The Kimberley Process Certification Scheme', 'The Global Wheat Tariff'], c: 2 },
+        { col: 'Col 3 • Solutions', q: 'What do "labour rights" ensure for workers inside diamond mines and cutting factories?', a: ['Unpaid overtime and unsafe shafts', 'No protective gear underground', 'Zero rest breaks', 'Fair wages, safe working conditions, and freedom from forced labour'], c: 3 },
+        { col: 'Col 3 • Solutions', q: 'What do "human rights" protections prevent in diamond-producing regions?', a: ['Forced labour, child labour, violence, and community abuse', 'Fair pay and education', 'Clean drinking water access', 'Environmental monitoring'], c: 0 },
+        { col: 'Col 3 • Solutions', q: 'How can jewelry companies demonstrate "ethical business practices" to consumers?', a: ['By hiding where their diamonds came from', 'By auditing suppliers, tracing origin, and certifying conflict-free gems', 'By refusing to follow environmental laws', 'By paying below minimum wage'], c: 1 },
+        { col: 'Col 3 • Solutions', q: 'Besides repurposed jewelry, what modern alternative creates real diamonds in a controlled facility without open-pit mining?', a: ['Plastic-coated glass', 'Painted limestone', 'Lab-grown diamonds', 'Compressed chalk'], c: 2 },
+        { col: 'Col 3 • Solutions', q: 'How can mining companies reduce "water pollution" as part of ethical environmental practices?', a: ['By draining tailings ponds directly into lakes', 'By banning water recycling', 'By removing all filtration pipes', 'By using closed-loop water recycling and treating wastewater'], c: 3 },
+        { col: 'Col 3 • Solutions', q: 'Which organization sets strict sustainability, human rights, and ethical standards for the jewelry supply chain?', a: ['Responsible Jewellery Council (RJC)', 'World Ice Hockey Federation', 'International Aviation League', 'Global Coffee Roasters'], c: 0 },
+        { col: 'Col 3 • Solutions', q: 'Why is supply chain traceability essential for ethical business practices in diamond retail?', a: ['It makes diamonds heavier', 'It verifies that a diamond did not fund conflict or violate human rights', 'It turns diamonds into gold', 'It eliminates the need for cutting'], c: 1 },
+        { col: 'Col 3 • Solutions', q: 'What role do consumers play in encouraging ethical diamond production?', a: ['Demanding uncertified conflict gems', 'Refusing recycled or repurposed jewelry', 'Choosing certified conflict-free, ethical, or repurposed jewelry', 'Supporting illegal smuggling'], c: 2 },
+        { col: 'Col 3 • Solutions', q: 'What is "mine reclamation" after a surface or underground diamond mine closes?', a: ['Abandoning toxic pits forever', 'Filling craters with hazardous waste', 'Flooding nearby towns', 'Restoring land, soil, and native vegetation to repair ecosystems'], c: 3 },
+        { col: 'Col 3 • Solutions', q: 'Which trio of solutions appears in Column 3 of your study sheet?', a: ['Repurposed jewelry, ethical business practices, and labour & human rights', 'Open-pit blasting, river dumping, and conflict', 'Volcanic eruption, glacier melting, and erosion', 'Car manufacturing, aviation, and shipping'], c: 0 },
+        { col: 'Col 3 • Solutions', q: 'Protecting labour rights in diamond cutting centers helps prevent:', a: ['Safe ventilation systems', 'Exploitative wages and hazardous dust exposure', 'Fair employment contracts', 'Worker healthcare'], c: 1 },
+        { col: 'Col 3 • Solutions', q: 'Why are ethical business practices important for the long-term economic sustainability of diamond-producing nations?', a: ['They guarantee armed conflict', 'They destroy local water supplies', 'They protect workers, preserve ecosystems, and maintain global buyer trust', 'They eliminate all jobs'], c: 2 }
+    ];
+
+    // =========================================================================
+    // 3. 4 GLOBAL DIAMOND-PRODUCING WORLDS & GLOBAL TOOL UPGRADES
+    // =========================================================================
+    const WORLDS = [
+        {
+            id: 0, name: 'Kimberley Open-Pit', country: 'South Africa', mult: 1, unlockCost: 0,
+            skyTop: '#2563eb', skyBot: '#93c5fd', hillColor: '#2e7d32', soilTop: '#a84b2b', soilDeep: '#8f3b1e',
+            desc: 'Historic volcanic kimberlite open-pit & underground shafts.'
+        },
+        {
+            id: 1, name: 'Diavik Arctic Pipe', country: 'Canada', mult: 5, unlockCost: 1200,
+            skyTop: '#0284c7', skyBot: '#e0f2fe', hillColor: '#cbd5e1', soilTop: '#526071', soilDeep: '#334155',
+            desc: 'Sub-arctic lakebed kimberlite pipes with strict eco monitoring.'
+        },
+        {
+            id: 2, name: 'Mirny Mega-Crater', country: 'Russia', mult: 25, unlockCost: 25000,
+            skyTop: '#1e3a8a', skyBot: '#93c5fd', hillColor: '#334155', soilTop: '#6b442a', soilDeep: '#422817',
+            desc: 'Colossal Siberian open-pit crater & deep permafrost tunnels.'
+        },
+        {
+            id: 3, name: 'Ethical Lab & Mantle', country: 'Global Certified', mult: 125, unlockCost: 500000,
+            skyTop: '#0f766e', skyBot: '#99f6e4', hillColor: '#047857', soilTop: '#4c1d95', soilDeep: '#2e1065',
+            desc: '100% conflict-free, recycled & eco-certified deep mantle deposit.'
+        }
+    ];
+
+    const TOOL_DEFS = [
+        { key: 'pickaxe', name: 'Diamond-Tipped Pickaxes', icon: '⛏️', desc: '+25% Miner digging speed across all worlds', baseCost: 150, mult: 2.15 },
+        { key: 'carts', name: 'Reinforced Ore Carts & Sacks', icon: '🛒', desc: '+30% Worker & Transporter carry capacity', baseCost: 220, mult: 2.2 },
+        { key: 'cables', name: 'High-Torque Lift Cables', icon: '🏗️', desc: '+25% Elevator hoist speed & cage capacity', baseCost: 300, mult: 2.25 },
+        { key: 'ecoFilter', name: 'Ethical & Eco Filtration Gear', icon: '🌿', desc: '+35% Certified diamond sale value & water safety', baseCost: 450, mult: 2.35 }
+    ];
+
+    // =========================================================================
+    // 4. GAME STATE, WORLD FACTORY & ZERO-GC OBJECT POOLS
+    // =========================================================================
+    const LOGICAL_W = 520;
+    const LOGICAL_H = 820;
+    const SURFACE_Y = 265;
+    const SHAFT_START_Y = 305;
+    const SHAFT_SPACING = 128;
+    const INK = '#141b29';
+
+    function createWorldState(worldId) {
+        const wMult = WORLDS[worldId].mult;
+        return {
+            cash: worldId === 0 ? 45 : 150 * wMult,
+            surfaceChute: 0,
+            elevator: {
+                level: 1,
+                y: SURFACE_Y + 40,
+                targetY: SURFACE_Y + 40,
+                state: 'IDLE',
+                targetShaftIdx: 0,
+                carrying: 0,
+                timer: 0,
+                hasManager: false,
+                boostTimer: 0,
+                cooldownTimer: 0
+            },
+            warehouse: {
+                level: 1,
+                hasManager: false,
+                boostTimer: 0,
+                cooldownTimer: 0,
+                transporter: {
+                    x: 340,
+                    state: 'WALK_TO_CHUTE',
+                    load: 0,
+                    timer: 0,
+                    animPhase: 0
+                }
+            },
+            shafts: [createShaft(1)]
+        };
+    }
+
+    function createShaft(number) {
+        const mgrType = number % 2 === 0 ? 'TURNER' : 'BLINGSLEY';
+        return {
+            number,
+            level: 1,
+            storedDiamonds: 0,
+            hasManager: false,
+            managerType: mgrType,
+            boostTimer: 0,
+            cooldownTimer: 0,
+            miners: [
+                { x: 265, state: 'WALK_RIGHT', carrying: 0, timer: 0, animPhase: 0 }
+            ]
+        };
+    }
+
+    const state = {
+        currentWorld: 0,
+        gems: 150,
+        worlds: [
+            createWorldState(0),
+            createWorldState(1),
+            createWorldState(2),
+            createWorldState(3)
+        ],
+        unlockedWorlds: [true, false, false, false],
+        tools: { pickaxe: 1, carts: 1, cables: 1, ecoFilter: 1 },
+        // Day & Night Cycle: 1-in-30 chance every 5 minutes (300s), lasts 2m 30s (150s)
+        isNight: false,
+        dayRollTimer: 300,
+        nightTimer: 0,
+        // Educational Quiz State
+        masteredIds: [],
+        quizRushTimer: 0,
+        quizRushMult: 1,
+        quizSession: null,
+        specimen: { active: false, shaftIndex: 0, timer: 18, pulse: 0 },
+        // Camera, Clock & Visual Juice
+        cameraY: 0,
+        maxCameraY: 0,
+        shakeTime: 0,
+        cloudOffset: 0,
+        globalTime: 0
+    };
+
+    // Object Pools for Zero-GC Particles & Floating Text
+    const particlePool = Array.from({ length: 100 }, () => ({
+        active: false, x: 0, y: 0, vx: 0, vy: 0, size: 4, color: '#38bdf8', life: 0, maxLife: 1
+    }));
+    const floatingTextPool = Array.from({ length: 35 }, () => ({
+        active: false, x: 0, y: 0, vy: -35, text: '', color: '#fff', life: 0, maxLife: 1.1
+    }));
+
+    function spawnParticle(x, y, color = '#38bdf8', count = 6) {
+        let spawned = 0;
+        for (let i = 0; i < particlePool.length && spawned < count; i++) {
+            const p = particlePool[i];
+            if (!p.active) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 35 + Math.random() * 95;
+                p.active = true;
+                p.x = x; p.y = y;
+                p.vx = Math.cos(ang) * spd;
+                p.vy = Math.sin(ang) * spd - 35;
+                p.size = 3 + Math.random() * 3.5;
+                p.color = color;
+                p.life = 0.45 + Math.random() * 0.35;
+                p.maxLife = p.life;
+                spawned++;
+            }
+        }
+    }
+
+    function spawnFloatingText(x, y, text, color = '#fef08a') {
+        for (let i = 0; i < floatingTextPool.length; i++) {
+            const ft = floatingTextPool[i];
+            if (!ft.active) {
+                ft.active = true;
+                ft.x = x; ft.y = y;
+                ft.vy = -34;
+                ft.text = text;
+                ft.color = color;
+                ft.life = 1.05;
+                ft.maxLife = 1.05;
+                return;
+            }
+        }
+    }
+
+    // =========================================================================
+    // 5. ECONOMY & FORMATTING HELPERS
+    // =========================================================================
+    const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'aa', 'ab', 'ac', 'ad', 'ae', 'af', 'ag'];
+    function formatNum(n) {
+        if (!isFinite(n) || n < 0) return '0';
+        if (n < 1000) return Math.floor(n).toString();
+        const tier = Math.min(SUFFIXES.length - 1, Math.floor(Math.log10(n) / 3));
+        const scale = Math.pow(10, tier * 3);
+        const scaled = n / scale;
+        return (scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)) + SUFFIXES[tier];
+    }
+
+    function formatTime(sec) {
+        const s = Math.max(0, Math.ceil(sec));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+    }
+
+    function getGlobalCashMult() {
+        const nightMult = state.isNight ? 2.5 : 1.0;
+        const rushMult = state.quizRushTimer > 0 ? state.quizRushMult : 1.0;
+        const toolEcoMult = 1 + (state.tools.ecoFilter - 1) * 0.35;
+        return nightMult * rushMult * toolEcoMult;
+    }
+
+    function getShaftMilestoneMult(level) {
+        return Math.pow(2, Math.floor(level / 25));
+    }
+
+    function getShaftUpgradeCost(shaft, worldMult) {
+        const base = 12 * Math.pow(4.4, shaft.number - 1) * worldMult;
+        return Math.floor(base * Math.pow(1.16, shaft.level - 1));
+    }
+
+    function getNewShaftCost(nextIdx, worldMult) {
+        return Math.floor(60 * Math.pow(5.5, nextIdx - 1) * worldMult);
+    }
+
+    function getElevatorUpgradeCost(el, worldMult) {
+        return Math.floor(25 * worldMult * Math.pow(1.18, el.level - 1));
+    }
+
+    function getWarehouseUpgradeCost(wh, worldMult) {
+        return Math.floor(25 * worldMult * Math.pow(1.18, wh.level - 1));
+    }
+
+    function getShaftStats(shaft, worldMult) {
+        const mMult = getShaftMilestoneMult(shaft.level);
+        const pickMult = 1 + (state.tools.pickaxe - 1) * 0.25;
+        const cartMult = 1 + (state.tools.carts - 1) * 0.30;
+        const mgrMult = (shaft.boostTimer > 0 && shaft.managerType === 'BLINGSLEY') ? 4.0 : 1.0;
+        const nightOreMult = state.isNight ? 1.5 : 1.0;
+        const baseYield = (4 + shaft.level * 3.2) * Math.pow(2.4, shaft.number - 1) * worldMult * mMult * cartMult * nightOreMult;
+        const swingTime = Math.max(0.32, 1.35 / (pickMult * mgrMult));
+        const walkSpeed = 72 * (1 + (state.tools.pickaxe - 1) * 0.12) * (mgrMult > 1 ? 1.6 : 1);
+        return { baseYield, swingTime, walkSpeed };
+    }
+
+    function getElevatorStats(el, worldMult) {
+        const cableMult = 1 + (state.tools.cables - 1) * 0.25;
+        const mgrMult = el.boostTimer > 0 ? 3.0 : 1.0;
+        const cap = Math.floor((18 + el.level * 14) * worldMult * cableMult);
+        const speed = (130 + el.level * 4) * cableMult * mgrMult;
+        const loadTime = Math.max(0.22, 0.65 / mgrMult);
+        return { cap, speed, loadTime };
+    }
+
+    function getWarehouseStats(wh, worldMult) {
+        const cartMult = 1 + (state.tools.carts - 1) * 0.30;
+        const mgrMult = wh.boostTimer > 0 ? 3.0 : 1.0;
+        const cap = Math.floor((20 + wh.level * 15) * worldMult * cartMult * (mgrMult > 1 ? 1.5 : 1));
+        const speed = (105 + wh.level * 3.5) * mgrMult;
+        const loadTime = Math.max(0.2, 0.6 / mgrMult);
+        return { cap, speed, loadTime };
+    }
+
+    function estimateIdleCashPerSec() {
+        const wData = WORLDS[state.currentWorld];
+        const wState = state.worlds[state.currentWorld];
+        let total = 0;
+        wState.shafts.forEach(s => {
+            if (s.hasManager) {
+                const st = getShaftStats(s, wData.mult);
+                total += (st.baseYield * s.miners.length) / (st.swingTime + 2.2);
+            }
+        });
+        if (!wState.elevator.hasManager || !wState.warehouse.hasManager) {
+            total *= 0.25;
+        }
+        return total * getGlobalCashMult();
+    }
+
+    // =========================================================================
+    // 6. SAVE / LOAD & OFFLINE IDLE EARNINGS
+    // =========================================================================
+    const SAVE_KEY = 'diamond_miner_tycoon_geology_v2';
+
+    function saveGame() {
+        try {
+            const payload = {
+                ts: Date.now(),
+                currentWorld: state.currentWorld,
+                gems: state.gems,
+                unlockedWorlds: state.unlockedWorlds,
+                tools: state.tools,
+                masteredIds: state.masteredIds,
+                worlds: state.worlds
+            };
+            localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+        } catch (_) {}
+    }
+
+    function loadGame() {
+        try {
+            const raw = localStorage.getItem(SAVE_KEY);
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            if (typeof data.gems === 'number') state.gems = data.gems;
+            if (typeof data.currentWorld === 'number') state.currentWorld = data.currentWorld;
+            if (Array.isArray(data.unlockedWorlds)) state.unlockedWorlds = data.unlockedWorlds;
+            if (data.tools) Object.assign(state.tools, data.tools);
+            if (Array.isArray(data.masteredIds)) state.masteredIds = data.masteredIds;
+            if (Array.isArray(data.worlds)) {
+                data.worlds.forEach((savedW, i) => {
+                    if (savedW && state.worlds[i]) {
+                        Object.assign(state.worlds[i], savedW);
+                    }
+                });
+            }
+            if (data.ts) {
+                const elapsedSec = Math.min(14400, Math.max(0, (Date.now() - data.ts) / 1000));
+                const rate = estimateIdleCashPerSec();
+                const earned = Math.floor(rate * elapsedSec * 0.5);
+                if (elapsedSec > 20 && earned > 5) {
+                    state.worlds[state.currentWorld].cash += earned;
+                    setTimeout(() => showOfflineModal(elapsedSec, earned), 350);
+                }
+            }
+        } catch (_) {}
+    }
+
+    // =========================================================================
+    // 7. SIMULATION & LOGISTICS UPDATE LOOP (Clamped Delta Time)
+    // =========================================================================
+    function updateSimulation(dt) {
+        state.globalTime += dt;
+        const wData = WORLDS[state.currentWorld];
+        const wState = state.worlds[state.currentWorld];
+
+        // 1. Day & Night Cycle: 1-in-30 chance every 5 minutes (300s), lasts 2m 30s (150s)
+        if (state.isNight) {
+            state.nightTimer -= dt;
+            if (state.nightTimer <= 0) {
+                state.isNight = false;
+                state.nightTimer = 0;
+                state.dayRollTimer = 300;
+                spawnFloatingText(LOGICAL_W / 2, 130, '☀️ DAYLIGHT RETURNED', '#fde047');
+            }
+        } else {
+            state.dayRollTimer -= dt;
+            if (state.dayRollTimer <= 0) {
+                state.dayRollTimer = 300;
+                if (Math.random() < (1 / 30)) {
+                    triggerStarlightNight();
+                } else {
+                    spawnFloatingText(LOGICAL_W / 2, 110, '🎲 1/30 Night Roll: Clear Sky', '#93c5fd');
+                }
+            }
+        }
+
+        // 2. Quiz Mastery Rush & Rare Specimen Spawner
+        if (state.quizRushTimer > 0) {
+            state.quizRushTimer = Math.max(0, state.quizRushTimer - dt);
+            if (state.quizRushTimer === 0) state.quizRushMult = 1;
+        }
+
+        if (!state.specimen.active) {
+            state.specimen.timer -= dt;
+            if (state.specimen.timer <= 0) {
+                state.specimen.active = true;
+                state.specimen.shaftIndex = Math.floor(Math.random() * wState.shafts.length);
+                state.specimen.timer = 22;
+            }
+        } else {
+            state.specimen.pulse += dt * 5;
+        }
+
+        // 3. Ambient Clouds & Camera Shake
+        state.cloudOffset = (state.cloudOffset + dt * 11) % (LOGICAL_W + 200);
+        if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+
+        // 4. Update All Active Mineshafts
+        wState.shafts.forEach((shaft, idx) => {
+            if (shaft.boostTimer > 0) shaft.boostTimer = Math.max(0, shaft.boostTimer - dt);
+            if (shaft.cooldownTimer > 0) shaft.cooldownTimer = Math.max(0, shaft.cooldownTimer - dt);
+
+            const desiredMiners = shaft.level >= 60 ? 3 : shaft.level >= 25 ? 2 : 1;
+            while (shaft.miners.length < desiredMiners) {
+                shaft.miners.push({
+                    x: 255 + shaft.miners.length * 14,
+                    state: 'WALK_RIGHT',
+                    carrying: 0,
+                    timer: 0,
+                    animPhase: shaft.miners.length * 1.4
+                });
+            }
+
+            const stats = getShaftStats(shaft, wData.mult);
+            const sy = SHAFT_START_Y + idx * SHAFT_SPACING;
+
+            shaft.miners.forEach((m, mIdx) => {
+                const targetDigX = 334 - mIdx * 14;
+                const dropX = 186;
+
+                if (m.state === 'WALK_RIGHT') {
+                    m.x += stats.walkSpeed * dt;
+                    m.animPhase += dt * 11;
+                    if (m.x >= targetDigX) {
+                        m.x = targetDigX;
+                        m.state = 'MINING';
+                        m.timer = stats.swingTime;
+                    }
+                } else if (m.state === 'MINING') {
+                    m.animPhase += dt * 15;
+                    m.timer -= dt;
+                    if (m.timer <= 0) {
+                        m.carrying = stats.baseYield;
+                        m.state = 'WALK_LEFT';
+                        spawnParticle(targetDigX + 18, sy + 72, state.isNight ? '#facc15' : '#38bdf8', 4);
+                        if (idx === 0 && mIdx === 0) AudioFX.pickaxe();
+                    }
+                } else if (m.state === 'WALK_LEFT') {
+                    m.x -= stats.walkSpeed * dt;
+                    m.animPhase += dt * 11;
+                    if (m.x <= dropX) {
+                        m.x = dropX;
+                        if (shaft.boostTimer > 0 && shaft.managerType === 'TURNER') {
+                            const directCash = m.carrying * getGlobalCashMult() * 1.5;
+                            wState.cash += directCash;
+                            spawnFloatingText(218, sy + 42, `+$${formatNum(directCash)}`, '#c084fc');
+                            spawnParticle(218, sy + 64, '#c084fc', 5);
+                        } else {
+                            shaft.storedDiamonds += m.carrying;
+                        }
+                        m.carrying = 0;
+                        m.state = shaft.hasManager ? 'WALK_RIGHT' : 'IDLE';
+                    }
+                }
+            });
+        });
+
+        // 5. Update Elevator Logistics
+        const el = wState.elevator;
+        if (el.boostTimer > 0) el.boostTimer = Math.max(0, el.boostTimer - dt);
+        if (el.cooldownTimer > 0) el.cooldownTimer = Math.max(0, el.cooldownTimer - dt);
+
+        const elStats = getElevatorStats(el, wData.mult);
+        const topUnloadY = SURFACE_Y + 8;
+
+        if (el.state === 'IDLE') {
+            if (el.hasManager) {
+                let chosen = -1;
+                for (let i = wState.shafts.length - 1; i >= 0; i--) {
+                    if (wState.shafts[i].storedDiamonds >= 1) {
+                        chosen = i;
+                        break;
+                    }
+                }
+                if (chosen !== -1) {
+                    el.targetShaftIdx = chosen;
+                    el.targetY = SHAFT_START_Y + chosen * SHAFT_SPACING + 22;
+                    el.state = 'MOVING_DOWN';
+                }
+            }
+        } else if (el.state === 'MOVING_DOWN') {
+            const dir = Math.sign(el.targetY - el.y);
+            el.y += dir * elStats.speed * dt;
+            if ((dir > 0 && el.y >= el.targetY) || (dir < 0 && el.y <= el.targetY)) {
+                el.y = el.targetY;
+                el.state = 'LOADING';
+                el.timer = elStats.loadTime;
+            }
+        } else if (el.state === 'LOADING') {
+            el.timer -= dt;
+            if (el.timer <= 0) {
+                const shaft = wState.shafts[el.targetShaftIdx];
+                if (shaft) {
+                    const space = Math.max(0, elStats.cap - el.carrying);
+                    const take = Math.min(space, shaft.storedDiamonds);
+                    shaft.storedDiamonds -= take;
+                    el.carrying += take;
+                }
+                let nextShaft = -1;
+                if (el.carrying < elStats.cap * 0.85) {
+                    for (let i = el.targetShaftIdx - 1; i >= 0; i--) {
+                        if (wState.shafts[i].storedDiamonds >= 1) {
+                            nextShaft = i;
+                            break;
+                        }
+                    }
+                }
+                if (nextShaft !== -1) {
+                    el.targetShaftIdx = nextShaft;
+                    el.targetY = SHAFT_START_Y + nextShaft * SHAFT_SPACING + 22;
+                    el.state = 'MOVING_DOWN';
+                } else {
+                    el.state = 'MOVING_UP';
+                }
+            }
+        } else if (el.state === 'MOVING_UP') {
+            el.y -= elStats.speed * dt;
+            if (el.y <= topUnloadY) {
+                el.y = topUnloadY;
+                el.state = 'UNLOADING';
+                el.timer = elStats.loadTime * 0.8;
+            }
+        } else if (el.state === 'UNLOADING') {
+            el.timer -= dt;
+            if (el.timer <= 0) {
+                if (el.carrying > 0) {
+                    wState.surfaceChute += el.carrying;
+                    spawnParticle(155, 224, '#38bdf8', 5);
+                    el.carrying = 0;
+                }
+                el.state = 'IDLE';
+            }
+        }
+
+        // 6. Update Warehouse Transporter Logistics
+        const wh = wState.warehouse;
+        if (wh.boostTimer > 0) wh.boostTimer = Math.max(0, wh.boostTimer - dt);
+        if (wh.cooldownTimer > 0) wh.cooldownTimer = Math.max(0, wh.cooldownTimer - dt);
+
+        const whStats = getWarehouseStats(wh, wData.mult);
+        const tr = wh.transporter;
+        const chuteX = 196;
+        const doorX = 392;
+
+        if (tr.state === 'IDLE') {
+            if (wh.hasManager && wState.surfaceChute >= 1) {
+                tr.state = 'WALK_TO_CHUTE';
+            }
+        } else if (tr.state === 'WALK_TO_CHUTE') {
+            tr.x -= whStats.speed * dt;
+            tr.animPhase += dt * 11;
+            if (tr.x <= chuteX) {
+                tr.x = chuteX;
+                tr.state = 'LOADING';
+                tr.timer = whStats.loadTime;
+            }
+        } else if (tr.state === 'LOADING') {
+            tr.timer -= dt;
+            if (tr.timer <= 0) {
+                const take = Math.min(whStats.cap, wState.surfaceChute);
+                wState.surfaceChute -= take;
+                tr.load = take;
+                if (tr.load > 0) {
+                    tr.state = 'WALK_TO_WAREHOUSE';
+                } else {
+                    tr.state = wh.hasManager ? 'WALK_TO_CHUTE' : 'IDLE';
+                }
+            }
+        } else if (tr.state === 'WALK_TO_WAREHOUSE') {
+            tr.x += whStats.speed * dt;
+            tr.animPhase += dt * 11;
+            if (tr.x >= doorX) {
+                tr.x = doorX;
+                tr.state = 'UNLOADING';
+                tr.timer = whStats.loadTime * 0.7;
+            }
+        } else if (tr.state === 'UNLOADING') {
+            tr.timer -= dt;
+            if (tr.timer <= 0) {
+                if (tr.load > 0) {
+                    const payout = tr.load * getGlobalCashMult();
+                    wState.cash += payout;
+                    spawnFloatingText(424, 204, `+$${formatNum(payout)}`, '#4ade80');
+                    spawnParticle(424, 224, '#4ade80', 6);
+                    AudioFX.cash();
+                    tr.load = 0;
+                }
+                tr.state = wh.hasManager ? 'WALK_TO_CHUTE' : 'IDLE';
+            }
+        }
+
+        // 7. Update Pooled Particles & Floating Text
+        for (let i = 0; i < particlePool.length; i++) {
+            const p = particlePool[i];
+            if (!p.active) continue;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vy += 190 * dt;
+            p.life -= dt;
+            if (p.life <= 0) p.active = false;
+        }
+        for (let i = 0; i < floatingTextPool.length; i++) {
+            const ft = floatingTextPool[i];
+            if (!ft.active) continue;
+            ft.y += ft.vy * dt;
+            ft.life -= dt;
+            if (ft.life <= 0) ft.active = false;
+        }
+
+        const totalWorldH = SHAFT_START_Y + (wState.shafts.length + 1) * SHAFT_SPACING + 90;
+        state.maxCameraY = Math.max(0, totalWorldH - LOGICAL_H);
+        state.cameraY = Math.min(state.cameraY, state.maxCameraY);
+    }
+
+    function triggerStarlightNight() {
+        state.isNight = true;
+        state.nightTimer = 150;
+        state.dayRollTimer = 300;
+        state.shakeTime = 0.25;
+        AudioFX.nightStart();
+        spawnFloatingText(LOGICAL_W / 2, 140, '🌙 STARLIGHT NIGHT! 2.5x ORES & CASH!', '#facc15');
+    }
+
+    // =========================================================================
+    // 8. HIGH-DETAIL VECTOR RENDER PIPELINE & ARTICULATED CHARACTERS
+    // =========================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let hitboxes = [];
+
+    function registerHitbox(action, x, y, w, h, data = null) {
+        hitboxes.push({ action, x, y, w, h, data });
+    }
+
+    function resizeCanvas() {
+        const shell = document.getElementById('app-shell');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = shell.clientWidth * dpr;
+        canvas.height = shell.clientHeight * dpr;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function drawRoundRect(x, y, w, h, r, fill, stroke = INK, strokeW = 2) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.lineWidth = strokeW; ctx.strokeStyle = stroke; ctx.stroke(); }
+    }
+
+    function drawDiamondIcon(cx, cy, r, color = '#38bdf8') {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r * 0.88, -r * 0.22);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-r * 0.88, -r * 0.22);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.42, -r * 0.22);
+        ctx.lineTo(0, -r * 0.82);
+        ctx.lineTo(r * 0.42, -r * 0.22);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255,255,255,0.58)';
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function drawOctagon(x, y, w, h, cut, fill, stroke = INK, strokeW = 2.2) {
+        ctx.beginPath();
+        ctx.moveTo(x + cut, y);
+        ctx.lineTo(x + w - cut, y);
+        ctx.lineTo(x + w, y + cut);
+        ctx.lineTo(x + w, y + h - cut);
+        ctx.lineTo(x + w - cut, y + h);
+        ctx.lineTo(x + cut, y + h);
+        ctx.lineTo(x, y + h - cut);
+        ctx.lineTo(x, y + cut);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.lineWidth = strokeW; ctx.strokeStyle = stroke; ctx.stroke(); }
+    }
+
+    function drawOctagonLevelButton(x, y, w, h, level, costText, subText, canAfford) {
+        const cut = 10;
+        drawOctagon(x, y + 3.5, w, h, cut, 'rgba(0,0,0,0.45)', null, 0);
+        drawOctagon(x, y, w, h, cut, canAfford ? '#38bdf8' : '#64748b', INK, 2.2);
+
+        const grad = ctx.createLinearGradient(x, y + 3, x, y + h - 3);
+        grad.addColorStop(0, canAfford ? '#38bdf8' : '#64748b');
+        grad.addColorStop(0.45, canAfford ? '#0284c7' : '#475569');
+        grad.addColorStop(1, canAfford ? '#0369a1' : '#334155');
+        drawOctagon(x + 3, y + 3, w - 6, h - 6, cut - 2, grad, '#bae6fd', 1.2);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x + 10, y + 4.5, w - 20, h * 0.32, 4);
+        ctx.fillStyle = 'rgba(255,255,255,0.32)';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.8;
+        ctx.font = 'bold 11.5px Inter, sans-serif';
+        ctx.strokeText('Level', x + w / 2, y + 17);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('Level', x + w / 2, y + 17);
+
+        ctx.font = 'bold 15px Fredoka, sans-serif';
+        ctx.strokeText(`${level}`, x + w / 2, y + 33);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(`${level}`, x + w / 2, y + 33);
+
+        if (costText) {
+            ctx.font = 'bold 10.5px Inter, sans-serif';
+            ctx.strokeText(costText, x + w / 2, y + 47);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText(costText, x + w / 2, y + 47);
+        }
+        if (subText) {
+            ctx.font = 'bold 8.5px Inter, sans-serif';
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillText(subText, x + w / 2, y + 58);
+        }
+
+        if (canAfford) {
+            const ax = x + w - 7, ay = y - 4;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay - 9);
+            ctx.lineTo(ax + 10, ay + 2);
+            ctx.lineTo(ax + 4.5, ay + 2);
+            ctx.lineTo(ax + 4.5, ay + 9);
+            ctx.lineTo(ax - 4.5, ay + 9);
+            ctx.lineTo(ax - 4.5, ay + 2);
+            ctx.lineTo(ax - 10, ay + 2);
+            ctx.closePath();
+            ctx.fillStyle = '#22c55e';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+        }
+    }
+
+    function drawBevelButton(x, y, w, h, r, topCol, botCol, stroke = INK) {
+        drawRoundRect(x, y + 3, w, h, r, 'rgba(0,0,0,0.45)', null, 0);
+        const grad = ctx.createLinearGradient(x, y, x, y + h);
+        grad.addColorStop(0, topCol);
+        grad.addColorStop(1, botCol);
+        drawRoundRect(x, y, w, h, r, grad, stroke, 2.2);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.beginPath();
+        ctx.roundRect(x + 4, y + 3, w - 8, h * 0.36, r * 0.6);
+        ctx.fill();
+    }
+
+    function drawAmmoniteFossil(cx, cy, r) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = 'rgba(255, 228, 196, 0.22)';
+        ctx.strokeStyle = 'rgba(67, 20, 7, 0.42)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        for (let a = 0; a < Math.PI * 3.5; a += 0.35) {
+            const sr = (a / (Math.PI * 3.5)) * (r * 0.82);
+            const px = Math.cos(a) * sr;
+            const py = Math.sin(a) * sr;
+            if (a === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawIsometricTower(x, y, w, h, level, cost, canAfford) {
+        const bodyGrad = ctx.createLinearGradient(x, y, x + w, y);
+        bodyGrad.addColorStop(0, '#526d82');
+        bodyGrad.addColorStop(0.5, '#7c9ab0');
+        bodyGrad.addColorStop(1, '#3d5366');
+        drawRoundRect(x, y, w, h, 8, bodyGrad, INK, 2.4);
+
+        // 3D Isometric Sloped Orange Roof
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + 2);
+        ctx.lineTo(x + 10, y - 14);
+        ctx.lineTo(x + w - 10, y - 14);
+        ctx.lineTo(x + w - 2, y + 2);
+        ctx.closePath();
+        const roofGrad = ctx.createLinearGradient(x, y - 14, x, y + 2);
+        roofGrad.addColorStop(0, '#fb923c');
+        roofGrad.addColorStop(1, '#ea580c');
+        ctx.fillStyle = roofGrad;
+        ctx.fill();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#9a3412';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.35, y - 13); ctx.lineTo(x + w * 0.32, y + 1);
+        ctx.moveTo(x + w * 0.65, y - 13); ctx.lineTo(x + w * 0.68, y + 1);
+        ctx.stroke();
+
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x + 1, y + 66, w - 2, 7);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x + 1, y + 66, w - 2, 7);
+
+        drawOctagonLevelButton(x + (w - 64) / 2, y + 7, 64, 54, level, `$${formatNum(cost)}`, null, canAfford);
+    }
+
+    // =========================================================================
+    // HIGH-DETAIL ARTICULATED CARTOON CHARACTER RENDERER (Idle Miner Style)
+    // Features: Squash-and-stretch head bobbing, blinking eyes with white
+    // specular catchlights, rosy cheeks, articulated limbs, overhead pickaxe
+    // swing arcs, bulging shoulder sacks, wheeled push-carts, and custom
+    // Super Manager silhouettes (Blingsley, Turner, Lee Vatori, Mark).
+    // =========================================================================
+    function drawCharacter(opts) {
+        const {
+            x, y,
+            role = 'MINER', // 'MINER', 'ELEVATOR', 'TRANSPORTER', 'BLINGSLEY', 'TURNER', 'LEE', 'MARK'
+            facingRight = true,
+            animPhase = 0,
+            isMoving = false,
+            isMining = false,
+            carrying = false,
+            boostActive = false,
+            tier = 1,
+            seed = 0
+        } = opts;
+
+        ctx.save();
+        ctx.translate(x, y);
+        const dir = facingRight ? 1 : -1;
+
+        // Ground Contact Shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, 16, 12, 3.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crackling Electric Aura when Super Manager Skill is Active
+        if (boostActive) {
+            ctx.save();
+            const pulse = 1 + Math.sin(state.globalTime * 14) * 0.12;
+            const aura = ctx.createRadialGradient(0, -4, 4, 0, -4, 28 * pulse);
+            aura.addColorStop(0, 'rgba(56, 189, 248, 0.85)');
+            aura.addColorStop(0.6, 'rgba(125, 211, 252, 0.35)');
+            aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(0, -4, 28 * pulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // Dynamic Night Headlamp Cone for Miners
+        if (role === 'MINER' && state.isNight) {
+            ctx.save();
+            ctx.scale(dir, 1);
+            const beam = ctx.createLinearGradient(10, -21, 78, -14);
+            beam.addColorStop(0, 'rgba(254, 240, 138, 0.56)');
+            beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+            ctx.fillStyle = beam;
+            ctx.beginPath();
+            ctx.moveTo(10, -24);
+            ctx.lineTo(78, -40);
+            ctx.lineTo(78, 10);
+            ctx.lineTo(10, -17);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // Squash-and-stretch kinematics synced to walk/swing cycle
+        const stride = isMoving ? Math.sin(animPhase) : 0;
+        const bounce = isMoving ? Math.abs(Math.cos(animPhase)) * 2.4 : (isMining ? Math.abs(Math.sin(animPhase * 1.4)) * 2.0 : Math.sin(state.globalTime * 3 + seed) * 0.8);
+        const squashX = isMining ? 1 + Math.sin(animPhase * 1.4) * 0.05 : 1;
+        const squashY = isMining ? 1 - Math.sin(animPhase * 1.4) * 0.05 : 1;
+
+        // Role Color Palette
+        let shirtCol = tier >= 3 ? '#f8fafc' : '#facc15';
+        let overallCol = tier >= 3 ? '#38bdf8' : '#eab308';
+        let hatCol = tier >= 3 ? '#e2e8f0' : '#facc15';
+        let hairCol = '#78350f';
+
+        if (role === 'ELEVATOR') { shirtCol = '#ef4444'; overallCol = '#b91c1c'; hatCol = '#dc2626'; }
+        else if (role === 'TRANSPORTER') { shirtCol = '#fb923c'; overallCol = '#ea580c'; hatCol = '#f97316'; }
+        else if (role === 'BLINGSLEY') { shirtCol = '#f8fafc'; overallCol = '#cbd5e1'; hairCol = '#e2e8f0'; }
+        else if (role === 'TURNER') { shirtCol = '#a855f7'; overallCol = '#6d28d9'; hairCol = '#fde047'; }
+        else if (role === 'LEE') { shirtCol = '#0284c7'; overallCol = '#0f172a'; hairCol = '#38bdf8'; }
+        else if (role === 'MARK') { shirtCol = '#16a34a'; overallCol = '#14532d'; hatCol = '#22c55e'; }
+
+        // Back Arm
+        ctx.save();
+        ctx.translate(-dir * 3, -1 - bounce);
+        ctx.rotate(-stride * 0.45);
+        drawRoundRect(-2.5, 0, 5, 9, 2.5, shirtCol, INK, 1.8);
+        ctx.beginPath(); ctx.arc(0, 9.5, 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa'; ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // Articulated Legs & Boots
+        const leftLegX = -5.5 + stride * 4.5;
+        const rightLegX = 1.0 - stride * 4.5;
+        drawRoundRect(leftLegX, 7 - Math.max(0, -stride * 2), 5.5, 8.5, 2.5, '#1e293b', INK, 1.8);
+        drawRoundRect(rightLegX, 7 - Math.max(0, stride * 2), 5.5, 8.5, 2.5, '#0f172a', INK, 1.8);
+
+        // Torso & Overalls / Suit Lapels
+        ctx.save();
+        ctx.translate(0, -bounce);
+        ctx.scale(squashX, squashY);
+        drawRoundRect(-8.5, -4, 17, 13.5, 4.5, shirtCol, INK, 2);
+        drawRoundRect(-7.5, 1, 15, 8.5, 3, overallCol, INK, 1.7);
+        // Brass overall buttons or tie
+        ctx.fillStyle = role === 'TURNER' || role === 'LEE' ? '#facc15' : '#fef08a';
+        ctx.beginPath();
+        ctx.arc(-4, 2.5, 1.3, 0, Math.PI * 2);
+        ctx.arc(4, 2.5, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Overhead Swinging Pickaxe + Motion Blur Arc (when Mining)
+        if (role === 'MINER' && !carrying) {
+            ctx.save();
+            ctx.scale(dir, 1);
+            ctx.translate(5, -1 - bounce);
+            const swingAngle = isMining ? (Math.sin(animPhase * 1.4) * 0.95 - 0.15) : -0.45;
+            ctx.rotate(swingAngle);
+
+            if (isMining && Math.cos(animPhase * 1.4) > 0.2) {
+                ctx.beginPath();
+                ctx.arc(0, -4, 18, -0.9, 0.5);
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
+                ctx.stroke();
+            }
+
+            // Wooden handle
+            drawRoundRect(-2, -16, 3.8, 20, 1.8, '#92400e', INK, 1.6);
+            // Crystalline pickaxe head
+            ctx.beginPath();
+            ctx.moveTo(-10, -14);
+            ctx.quadraticCurveTo(0, -19, 10, -14);
+            ctx.lineTo(8, -11.5);
+            ctx.quadraticCurveTo(0, -15, -8, -11.5);
+            ctx.closePath();
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+            ctx.lineWidth = 1.7;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Front Arm
+        ctx.save();
+        ctx.translate(dir * 3, -1 - bounce);
+        ctx.rotate(carrying ? -0.85 * dir : stride * 0.45);
+        drawRoundRect(-2.5, 0, 5, 9, 2.5, shirtCol, INK, 1.8);
+        ctx.beginPath(); ctx.arc(0, 9.5, 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa'; ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // Oversized Expressive Bobble-Head
+        ctx.save();
+        ctx.translate(0, -15.5 - bounce * 1.15);
+        ctx.scale(squashX, squashY);
+
+        // Ear
+        ctx.beginPath();
+        ctx.arc(-dir * 9.8, 1, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#fdba74';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        // Head Sphere
+        ctx.beginPath();
+        ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fill();
+        ctx.lineWidth = 2.1;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        // Rosy Cheek Blush
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(dir * 2.2, 3.2, 2.8, 1.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expressive Eyes with Periodic Blink & Specular White Catchlights
+        const blinkCycle = (state.globalTime * 0.9 + seed * 1.7) % 4.2;
+        const isBlinking = blinkCycle > 4.02;
+
+        if (isBlinking) {
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(dir * 2.0, -1.2); ctx.lineTo(dir * 5.0, -1.2);
+            ctx.moveTo(dir * 6.5, -1.2); ctx.lineTo(dir * 9.2, -1.2);
+            ctx.stroke();
+        } else {
+            // Eye Whites
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.ellipse(dir * 3.6, -1.4, 2.3, 2.7, 0, 0, Math.PI * 2);
+            ctx.ellipse(dir * 8.0, -1.4, 2.0, 2.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+
+            // Pupils + Catchlights
+            ctx.fillStyle = INK;
+            ctx.beginPath();
+            ctx.arc(dir * 4.1, -1.3, 1.25, 0, Math.PI * 2);
+            ctx.arc(dir * 8.4, -1.3, 1.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(dir * 3.7, -2.0, 0.55, 0, Math.PI * 2);
+            ctx.arc(dir * 8.0, -2.0, 0.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Expressive Eyebrows
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(dir * 1.8, -4.8); ctx.lineTo(dir * 5.2, -4.4);
+        ctx.moveTo(dir * 6.6, -4.4); ctx.lineTo(dir * 9.6, -4.8);
+        ctx.stroke();
+
+        // Wide Cartoon Tooth Grin
+        ctx.beginPath();
+        ctx.arc(dir * 5.2, 2.8, 4.2, 0.08, Math.PI - 0.08);
+        ctx.closePath();
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        // Headgear & Custom Super Manager Hair/Crowns/Visors
+        if (role === 'BLINGSLEY') {
+            // Silver Pompadour Hair
+            ctx.beginPath();
+            ctx.arc(0, -4, 11.8, Math.PI * 0.92, Math.PI * 2.08);
+            ctx.quadraticCurveTo(dir * 13, -13, 0, -14);
+            ctx.closePath();
+            ctx.fillStyle = '#f1f5f9';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+        } else if (role === 'TURNER') {
+            // Golden Hair + Royal Tycoon Crown
+            ctx.beginPath();
+            ctx.arc(0, -4, 11.6, Math.PI, Math.PI * 2);
+            ctx.fillStyle = '#facc15';
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(-7, -11);
+            ctx.lineTo(-8, -19);
+            ctx.lineTo(-3, -15);
+            ctx.lineTo(0, -21);
+            ctx.lineTo(3, -15);
+            ctx.lineTo(8, -19);
+            ctx.lineTo(7, -11);
+            ctx.closePath();
+            ctx.fillStyle = '#fbbf24';
+            ctx.fill();
+            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+        } else if (role === 'LEE') {
+            // Spiky Cyan Hair + Futuristic Neon Visor
+            ctx.beginPath();
+            ctx.arc(0, -4, 11.6, Math.PI, Math.PI * 2);
+            ctx.fillStyle = '#0284c7';
+            ctx.fill();
+            ctx.stroke();
+            drawRoundRect(dir > 0 ? -1 : -10, -4, 11, 4.5, 2, '#38bdf8', INK, 1.6);
+        } else if (role === 'MARK') {
+            // Emerald Manager Cap
+            ctx.beginPath();
+            ctx.arc(0, -3.5, 11.6, Math.PI, Math.PI * 2);
+            ctx.fillStyle = '#22c55e';
+            ctx.fill();
+            ctx.stroke();
+            drawRoundRect(dir > 0 ? -2 : -12, -5.5, 14, 3.8, 1.8, '#16a34a', INK, 1.8);
+        } else {
+            // Standard Worker Hardhat / Cap
+            ctx.beginPath();
+            ctx.arc(0, -3.5, 11.6, Math.PI, Math.PI * 2);
+            ctx.fillStyle = hatCol;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            drawRoundRect(dir > 0 ? -2 : -12, -5.5, 14, 3.8, 1.8, hatCol, INK, 1.8);
+            if (role === 'MINER') {
+                drawRoundRect(dir > 0 ? 5.5 : -9.5, -11, 4.5, 4.5, 1.2, '#fef08a', INK, 1.5);
+            }
+        }
+        ctx.restore();
+
+        // Carried Payload: Bulging Shoulder Sack (Miners) OR Wheeled Push-Cart (Transporter)
+        if (carrying) {
+            if (role === 'TRANSPORTER') {
+                const cartX = dir * 21;
+                drawRoundRect(cartX - 14, -2, 28, 14, 3.5, '#cbd5e1', INK, 2);
+                ctx.fillStyle = '#334155';
+                ctx.strokeStyle = INK;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath(); ctx.arc(cartX - 8, 14, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.beginPath(); ctx.arc(cartX + 8, 14, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                drawDiamondIcon(cartX - 4, -4, 4.8, '#38bdf8');
+                drawDiamondIcon(cartX + 5, -5, 4.8, '#facc15');
+            } else {
+                ctx.beginPath();
+                ctx.ellipse(-dir * 10, -5 - bounce, 9.5, 10.5, 0.25 * dir, 0, Math.PI * 2);
+                ctx.fillStyle = '#a16207';
+                ctx.fill();
+                ctx.lineWidth = 1.9;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+                drawDiamondIcon(-dir * 11, -6 - bounce, 4.6, '#7dd3fc');
+            }
+        }
+
+        ctx.restore();
+    }
+
+    function drawPineTree(x, y, scale = 1) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        drawRoundRect(-4, -12, 8, 14, 1, '#78350f', INK, 2);
+        const tiers = [[-22, -10, 22, -10, 0, -34], [-18, -24, 18, -24, 0, -48], [-14, -38, 14, -38, 0, -60]];
+        tiers.forEach(([x1, y1, x2, y2, x3, y3]) => {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
+            ctx.closePath();
+            ctx.fillStyle = state.isNight ? '#064e3b' : '#15803d';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+        });
+        ctx.restore();
+    }
+
+    // =========================================================================
+    // 9. MAIN RENDER FRAME
+    // =========================================================================
+    function render() {
+        hitboxes = [];
+        const wData = WORLDS[state.currentWorld];
+        const wState = state.worlds[state.currentWorld];
+
+        ctx.save();
+        ctx.scale(canvas.width / LOGICAL_W, canvas.height / LOGICAL_H);
+
+        if (state.shakeTime > 0) {
+            ctx.translate((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4);
+        }
+
+        // 1. SKY & MOUNTAINS (Day vs. Starlight Night)
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, SURFACE_Y);
+        if (state.isNight) {
+            skyGrad.addColorStop(0, '#090d1f');
+            skyGrad.addColorStop(1, '#1e1b4b');
+        } else {
+            skyGrad.addColorStop(0, wData.skyTop);
+            skyGrad.addColorStop(1, wData.skyBot);
+        }
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, LOGICAL_W, SURFACE_Y);
+
+        if (state.isNight) {
+            ctx.fillStyle = '#fef08a';
+            for (let i = 0; i < 24; i++) {
+                const sx = (i * 73 + 29) % LOGICAL_W;
+                const sy = (i * 41 + 92) % 140 + 86;
+                ctx.fillRect(sx, sy, (i % 3 === 0) ? 2.5 : 1.5, (i % 3 === 0) ? 2.5 : 1.5);
+            }
+            ctx.beginPath();
+            ctx.arc(435, 118, 18, 0, Math.PI * 2);
+            ctx.fillStyle = '#fde047';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(443, 113, 15, 0, Math.PI * 2);
+            ctx.fillStyle = '#111633';
+            ctx.fill();
+        } else {
+            const sunX = 275, sunY = 122;
+            const sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 130);
+            sunGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+            sunGlow.addColorStop(0.35, 'rgba(253, 224, 71, 0.35)');
+            sunGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = sunGlow;
+            ctx.fillRect(120, 60, 310, 190);
+        }
+
+        // Drifting Cartoon Clouds
+        [110, 320].forEach((baseCx, ci) => {
+            const cx = ((baseCx + state.cloudOffset * (ci === 0 ? 1 : 0.7)) % (LOGICAL_W + 120)) - 60;
+            const cy = 112 + ci * 18;
+            ctx.fillStyle = state.isNight ? 'rgba(148, 163, 184, 0.22)' : 'rgba(255, 255, 255, 0.88)';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+            ctx.arc(cx + 15, cy - 4, 17, 0, Math.PI * 2);
+            ctx.arc(cx + 31, cy, 13, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // Snow-Capped Mountains
+        const peaks = [
+            { x: 185, y: 145, w: 120, h: 120 },
+            { x: 315, y: 128, w: 150, h: 137 },
+            { x: 430, y: 155, w: 110, h: 110 }
+        ];
+        peaks.forEach(p => {
+            ctx.beginPath();
+            ctx.moveTo(p.x - p.w, SURFACE_Y);
+            ctx.lineTo(p.x, p.y);
+            ctx.lineTo(p.x + p.w, SURFACE_Y);
+            ctx.closePath();
+            ctx.fillStyle = state.isNight ? '#1e293b' : '#64748b';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(p.x - p.w * 0.36, p.y + p.h * 0.36);
+            ctx.lineTo(p.x, p.y);
+            ctx.lineTo(p.x + p.w * 0.36, p.y + p.h * 0.36);
+            ctx.lineTo(p.x + p.w * 0.14, p.y + p.h * 0.28);
+            ctx.lineTo(p.x, p.y + p.h * 0.38);
+            ctx.lineTo(p.x - p.w * 0.15, p.y + p.h * 0.27);
+            ctx.closePath();
+            ctx.fillStyle = state.isNight ? '#94a3b8' : '#f8fafc';
+            ctx.fill();
+            ctx.stroke();
+        });
+
+        // Rolling Hills
+        ctx.beginPath();
+        ctx.moveTo(0, SURFACE_Y);
+        ctx.quadraticCurveTo(180, 192, 340, 225);
+        ctx.quadraticCurveTo(440, 200, LOGICAL_W, 218);
+        ctx.lineTo(LOGICAL_W, SURFACE_Y);
+        ctx.closePath();
+        ctx.fillStyle = state.isNight ? '#064e3b' : wData.hillColor;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+
+        drawPineTree(122, SURFACE_Y - 2, 0.95);
+        drawPineTree(342, SURFACE_Y - 2, 0.85);
+        drawPineTree(488, SURFACE_Y - 2, 1.05);
+
+        // Underground Geological Strata
+        const earthGrad = ctx.createLinearGradient(0, SURFACE_Y, 0, LOGICAL_H);
+        earthGrad.addColorStop(0, state.isNight ? '#291711' : wData.soilTop);
+        earthGrad.addColorStop(0.55, state.isNight ? '#1c0f0a' : wData.soilDeep);
+        earthGrad.addColorStop(1, '#140b08');
+        ctx.fillStyle = earthGrad;
+        ctx.fillRect(0, SURFACE_Y, LOGICAL_W, LOGICAL_H - SURFACE_Y);
+
+        const grassGrad = ctx.createLinearGradient(0, SURFACE_Y - 7, 0, SURFACE_Y + 5);
+        grassGrad.addColorStop(0, state.isNight ? '#22c55e' : '#84cc16');
+        grassGrad.addColorStop(1, state.isNight ? '#14532d' : '#16a34a');
+        ctx.fillStyle = grassGrad;
+        ctx.fillRect(-2, SURFACE_Y - 7, LOGICAL_W + 4, 11);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-2, SURFACE_Y - 7, LOGICAL_W + 4, 11);
+
+        // ====================================================================
+        // 2. WORLD SPACE (Scrollable Mineshafts, Elevator & Surface Buildings)
+        // ====================================================================
+        ctx.save();
+        ctx.translate(0, -state.cameraY);
+
+        // Spiral Ammonite Fossils
+        const fossils = [
+            { x: 148, y: 282, r: 9 }, { x: 224, y: 284, r: 10 }, { x: 306, y: 280, r: 9 },
+            { x: 388, y: 284, r: 10 }, { x: 468, y: 282, r: 9 },
+            { x: 185, y: 420, r: 9 }, { x: 340, y: 420, r: 10 }, { x: 485, y: 420, r: 9 },
+            { x: 165, y: 548, r: 9 }, { x: 310, y: 548, r: 10 }, { x: 455, y: 548, r: 9 }
+        ];
+        fossils.forEach(f => drawAmmoniteFossil(f.x, f.y, f.r));
+
+        // Upper Discharge Chute & Wheeled Minecart
+        drawRoundRect(106, 174, 34, 10, 2, '#475569', INK, 2);
+        drawRoundRect(132, 182, 24, 9, 3, '#ea580c', INK, 2);
+
+        drawRoundRect(136, 241, 38, 17, 4, '#cbd5e1', INK, 2.2);
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(144, 260, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(166, 260, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        drawDiamondIcon(155, 239, 6.2, state.isNight ? '#facc15' : '#38bdf8');
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.2;
+        ctx.strokeText(formatNum(wState.surfaceChute), 155, 226);
+        ctx.fillText(formatNum(wState.surfaceChute), 155, 226);
+
+        // Articulated Surface Transporter Pushing Wheeled Cart
+        const tr = wState.warehouse.transporter;
+        const trWalking = tr.state === 'WALK_TO_CHUTE' || tr.state === 'WALK_TO_WAREHOUSE';
+        drawCharacter({
+            x: tr.x,
+            y: 243,
+            role: 'TRANSPORTER',
+            facingRight: tr.state === 'WALK_TO_WAREHOUSE' || tr.state === 'UNLOADING',
+            animPhase: tr.animPhase,
+            isMoving: trWalking,
+            carrying: tr.load > 0,
+            seed: 2
+        });
+        registerHitbox('CLICK_TRANSPORTER', tr.x - 26, 212 - state.cameraY, 52, 52);
+
+        // Isometric-Top Warehouse Tower (Right)
+        const whCost = getWarehouseUpgradeCost(wState.warehouse, wData.mult);
+        drawIsometricTower(378, 136, 92, 129, wState.warehouse.level, whCost, wState.cash >= whCost);
+        drawRoundRect(401, 214, 46, 50, 5, '#0f172a', INK, 2);
+        if (wState.warehouse.hasManager) {
+            drawCharacter({
+                x: 424,
+                y: 244,
+                role: 'MARK',
+                facingRight: false,
+                boostActive: wState.warehouse.boostTimer > 0,
+                seed: 5
+            });
+        }
+        registerHitbox('WAREHOUSE_BADGE', 378, 122 - state.cameraY, 92, 143);
+
+        // Deep Tiered Mineshafts
+        wState.shafts.forEach((shaft, idx) => {
+            const sy = SHAFT_START_Y + idx * SHAFT_SPACING;
+            const sh = 112;
+            const tier = shaft.level >= 60 ? 3 : shaft.level >= 25 ? 2 : 1;
+            const isTier3 = tier === 3;
+            const isTier2 = tier === 2;
+
+            drawRoundRect(122, sy, 382, sh, 8, isTier3 ? '#1e293b' : '#181c24', INK, 2.5);
+
+            // Unmined Terracotta Rock Wall
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(358, sy + 6);
+            ctx.lineTo(500, sy + 6);
+            ctx.lineTo(500, sy + sh - 6);
+            ctx.lineTo(352, sy + sh - 6);
+            ctx.lineTo(360, sy + sh * 0.65);
+            ctx.lineTo(350, sy + sh * 0.35);
+            ctx.closePath();
+            ctx.fillStyle = state.isNight ? '#3b1d14' : '#b85432';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(67, 20, 7, 0.35)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(356, sy + 42); ctx.lineTo(498, sy + 42);
+            ctx.moveTo(354, sy + 76); ctx.lineTo(498, sy + 76);
+            ctx.stroke();
+            ctx.restore();
+
+            if (isTier3) {
+                [128, 246, 336].forEach(px => {
+                    drawRoundRect(px, sy + 8, 12, sh - 16, 2, '#94a3b8', INK, 1.8);
+                });
+            } else {
+                drawRoundRect(126, sy + 8, 10, sh - 16, 2, '#78350f', INK, 1.8);
+                ctx.beginPath();
+                ctx.moveTo(136, sy + 36);
+                ctx.lineTo(162, sy + 10);
+                ctx.lineTo(174, sy + 10);
+                ctx.lineTo(136, sy + 48);
+                ctx.closePath();
+                ctx.fillStyle = '#92400e';
+                ctx.fill();
+                ctx.lineWidth = 1.8;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+            }
+
+            drawRoundRect(122, sy + 2, 382, 8, 2, isTier3 ? '#64748b' : '#5c2d16', INK, 1.8);
+            drawRoundRect(122, sy + sh - 10, 382, 8, 2, isTier3 ? '#475569' : '#38bdf8', INK, 1.8);
+
+            // Warm Hanging Lanterns
+            [274, 326].forEach(lx => {
+                ctx.strokeStyle = INK;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath(); ctx.moveTo(lx, sy + 10); ctx.lineTo(lx, sy + 19); ctx.stroke();
+                const lGlow = ctx.createRadialGradient(lx, sy + 22, 1, lx, sy + 22, 22);
+                lGlow.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
+                lGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                ctx.fillStyle = lGlow;
+                ctx.fillRect(lx - 22, sy + 8, 44, 34);
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath(); ctx.arc(lx, sy + 21, 3.6, 0, Math.PI * 2); ctx.fill();
+                ctx.stroke();
+            });
+
+            // Diamond Veins Embedded in Rock Wall
+            const gemCoords = [[366, 24], [386, 46], [368, 72], [392, 88], [412, 22], [415, 86]];
+            gemCoords.forEach(([gx, gy]) => {
+                drawDiamondIcon(gx, sy + gy, 5.4, state.isNight ? '#facc15' : '#38bdf8');
+            });
+
+            // LANE 1: Tier-Evolving Ore Bin
+            if (isTier3) {
+                drawRoundRect(138, sy + 64, 42, 34, 4, '#cbd5e1', INK, 2);
+                drawRoundRect(143, sy + 70, 32, 22, 2, '#64748b', INK, 1.5);
+            } else if (isTier2) {
+                drawRoundRect(138, sy + 64, 42, 34, 4, '#60a5fa', INK, 2);
+                drawRoundRect(144, sy + 70, 30, 14, 2, '#1e3a8a', INK, 1.5);
+            } else {
+                drawRoundRect(138, sy + 64, 42, 34, 4, '#a16207', INK, 2);
+                ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(138, sy + 75); ctx.lineTo(180, sy + 75);
+                ctx.moveTo(138, sy + 86); ctx.lineTo(180, sy + 86);
+                ctx.stroke();
+            }
+
+            drawDiamondIcon(143, sy + 51, 5.2, state.isNight ? '#facc15' : '#38bdf8');
+            ctx.font = 'bold 12px Inter, sans-serif'; ctx.textAlign = 'left';
+            ctx.strokeStyle = INK; ctx.lineWidth = 3;
+            ctx.strokeText(formatNum(shaft.storedDiamonds), 151, sy + 55);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(formatNum(shaft.storedDiamonds), 151, sy + 55);
+
+            // LANE 2: Super Manager (Blingsley or Turner)
+            if (shaft.hasManager) {
+                const mgrActive = shaft.boostTimer > 0;
+                drawCharacter({
+                    x: 218,
+                    y: sy + 80,
+                    role: shaft.managerType,
+                    facingRight: true,
+                    boostActive: mgrActive,
+                    seed: idx + 10
+                });
+
+                ctx.textAlign = 'center';
+                if (mgrActive) {
+                    ctx.font = 'bold 12px Inter, sans-serif';
+                    ctx.strokeStyle = INK; ctx.lineWidth = 3;
+                    ctx.strokeText(`${Math.ceil(shaft.boostTimer)}s`, 218, sy + 36);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(`${Math.ceil(shaft.boostTimer)}s`, 218, sy + 36);
+                } else if (shaft.cooldownTimer > 0) {
+                    ctx.font = 'bold 11.5px Inter, sans-serif';
+                    ctx.strokeStyle = INK; ctx.lineWidth = 3;
+                    ctx.strokeText(formatTime(shaft.cooldownTimer), 218, sy + 36);
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.fillText(formatTime(shaft.cooldownTimer), 218, sy + 36);
+                } else {
+                    drawOctagon(202, sy + 18, 32, 26, 6, '#38bdf8', INK, 2);
+                    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Inter, sans-serif';
+                    ctx.fillText(shaft.managerType === 'TURNER' ? '💎$' : '4x⚡', 218, sy + 35);
+                }
+            } else {
+                drawOctagon(196, sy + 42, 46, 32, 7, '#64748b', INK, 2);
+                ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText('+MGR', 219, sy + 62);
+            }
+            registerHitbox('SHAFT_MANAGER', 192, sy + 16 - state.cameraY, 54, 84, idx);
+
+            // LANE 3: Floating Quiz Specimen + Articulated Miners
+            if (state.specimen.active && state.specimen.shaftIndex === idx) {
+                const sc = 1 + Math.sin(state.specimen.pulse) * 0.16;
+                ctx.save();
+                ctx.translate(332, sy + 34);
+                ctx.scale(sc, sc);
+                drawDiamondIcon(0, 0, 12, '#facc15');
+                ctx.restore();
+                ctx.fillStyle = '#fef08a'; ctx.font = 'bold 9.5px Inter, sans-serif'; ctx.textAlign = 'center';
+                ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+                ctx.strokeText('GEM!', 332, sy + 19);
+                ctx.fillText('GEM!', 332, sy + 19);
+                registerHitbox('RARE_SPECIMEN', 312, sy + 10 - state.cameraY, 40, 42, idx);
+            }
+
+            shaft.miners.forEach((m, mIdx) => {
+                drawCharacter({
+                    x: m.x,
+                    y: sy + 80,
+                    role: 'MINER',
+                    facingRight: m.state === 'WALK_RIGHT' || m.state === 'MINING',
+                    animPhase: m.animPhase,
+                    isMoving: m.state === 'WALK_RIGHT' || m.state === 'WALK_LEFT',
+                    isMining: m.state === 'MINING',
+                    carrying: m.carrying > 0,
+                    tier,
+                    seed: idx * 3 + mIdx
+                });
+            });
+            registerHitbox('CLICK_SHAFT_MINER', 254, sy + 22 - state.cameraY, 138, 82, idx);
+
+            // LANE 4: Glossy Chamfered Octagon "Level X" Button
+            const cost = getShaftUpgradeCost(shaft, wData.mult);
+            const canAfford = wState.cash >= cost;
+            const btnX = 416, btnY = sy + 22, btnW = 78, btnH = 66;
+            const nextMilestone = (Math.floor(shaft.level / 25) + 1) * 25;
+            drawOctagonLevelButton(btnX, btnY, btnW, btnH, shaft.level, `$${formatNum(cost)}`, `2x @${nextMilestone}`, canAfford);
+            registerHitbox('OPEN_SHAFT_UPGRADE', btnX, btnY - state.cameraY, btnW, btnH, idx);
+        });
+
+        // Glossy Unlock New Shaft Button
+        const nextIdx = wState.shafts.length;
+        const unlockY = SHAFT_START_Y + nextIdx * SHAFT_SPACING + 12;
+        const unlockCost = getNewShaftCost(nextIdx, wData.mult);
+        const canUnlock = wState.cash >= unlockCost;
+        drawBevelButton(
+            150, unlockY, 326, 58, 12,
+            canUnlock ? '#4ade80' : '#475569',
+            canUnlock ? '#16a34a' : '#1e293b',
+            INK
+        );
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 13.5px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`UNLOCK MINESHAFT ${nextIdx + 1}`, 313, unlockY + 24);
+        ctx.fillStyle = '#fef08a'; ctx.font = 'bold 15px Fredoka, sans-serif';
+        ctx.fillText(`$${formatNum(unlockCost)}`, 313, unlockY + 45);
+        registerHitbox('UNLOCK_SHAFT', 150, unlockY - state.cameraY, 326, 58);
+
+        // Isometric-Top Elevator Tower & Underground Ladder-Tracked Column
+        const shaftBottomY = Math.max(520, SHAFT_START_Y + wState.shafts.length * SHAFT_SPACING + 24);
+        drawRoundRect(16, SURFACE_Y, 90, shaftBottomY - SURFACE_Y, 10, '#262b34', INK, 2.5);
+        ctx.fillStyle = '#14181f';
+        ctx.fillRect(30, SURFACE_Y + 4, 8, shaftBottomY - SURFACE_Y - 10);
+        ctx.fillRect(84, SURFACE_Y + 4, 8, shaftBottomY - SURFACE_Y - 10);
+        ctx.strokeStyle = '#3f4756';
+        ctx.lineWidth = 1.5;
+        for (let ry = SURFACE_Y + 10; ry < shaftBottomY - 12; ry += 10) {
+            ctx.beginPath();
+            ctx.moveTo(30, ry); ctx.lineTo(38, ry);
+            ctx.moveTo(84, ry); ctx.lineTo(92, ry);
+            ctx.stroke();
+        }
+
+        // Centered Chamfered Octagonal Floor Badges (1, 2, 3...)
+        wState.shafts.forEach((s, idx) => {
+            const fy = SHAFT_START_Y + idx * SHAFT_SPACING + 38;
+            drawOctagon(44, fy, 34, 36, 8, '#526d82', INK, 2);
+            drawOctagon(47, fy + 3, 28, 30, 6, '#64748b', '#94a3b8', 1);
+            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px Fredoka, sans-serif'; ctx.textAlign = 'center';
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+            ctx.strokeText(s.number, 61, fy + 23);
+            ctx.fillText(s.number, 61, fy + 23);
+        });
+
+        const elCost = getElevatorUpgradeCost(wState.elevator, wData.mult);
+        drawIsometricTower(16, 136, 90, 129, wState.elevator.level, elCost, wState.cash >= elCost);
+        drawRoundRect(38, 214, 46, 46, 5, '#0f172a', INK, 2);
+        if (wState.elevator.hasManager) {
+            drawCharacter({
+                x: 61,
+                y: 243,
+                role: 'LEE',
+                facingRight: true,
+                boostActive: wState.elevator.boostTimer > 0,
+                seed: 7
+            });
+        }
+        registerHitbox('ELEVATOR_BADGE', 16, 122 - state.cameraY, 90, 143);
+
+        // Tall Chamfered Octagonal Elevator Cage with Piled Diamonds & Tilting Dumping Crate
+        const carY = wState.elevator.y;
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(61, SURFACE_Y); ctx.lineTo(61, carY); ctx.stroke();
+
+        if (wState.elevator.state === 'LOADING') {
+            ctx.save();
+            ctx.translate(108, carY + 46);
+            ctx.rotate(-0.55);
+            drawRoundRect(-12, -16, 24, 30, 3, '#a16207', INK, 2);
+            ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-12, -5); ctx.lineTo(12, -5);
+            ctx.moveTo(-12, 5); ctx.lineTo(12, 5);
+            ctx.stroke();
+            ctx.restore();
+            drawDiamondIcon(92, carY + 44, 5, '#38bdf8');
+            drawDiamondIcon(86, carY + 54, 4.5, '#facc15');
+        }
+
+        drawOctagon(25, carY - 12, 72, 86, 13, '#64748b', INK, 2.4);
+        drawOctagon(30, carY - 7, 62, 76, 10, '#2b394a', '#94a3b8', 1.4);
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.strokeStyle = INK; ctx.lineWidth = 2.8;
+        const cageLabel = `◇${formatNum(wState.elevator.carrying)}`;
+        ctx.strokeText(cageLabel, 61, carY + 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(cageLabel, 61, carY + 10);
+
+        if (wState.elevator.carrying > 0) {
+            const pileGems = [[42, 60], [50, 56], [58, 61], [46, 51], [54, 52], [43, 46]];
+            pileGems.forEach(([gx, gy], gi) => {
+                drawDiamondIcon(gx, carY + gy, 4.6, gi % 2 === 0 ? '#38bdf8' : '#facc15');
+            });
+        }
+
+        drawCharacter({
+            x: 68,
+            y: carY + 46,
+            role: 'ELEVATOR',
+            facingRight: false,
+            seed: 4
+        });
+        registerHitbox('CLICK_ELEVATOR_CAR', 22, carY - 14 - state.cameraY, 78, 90);
+
+        // Render Pooled Particles & Floating Text in World Space
+        for (let i = 0; i < particlePool.length; i++) {
+            const p = particlePool[i];
+            if (!p.active) continue;
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            drawDiamondIcon(p.x, p.y, p.size, p.color);
+        }
+        ctx.globalAlpha = 1;
+
+        for (let i = 0; i < floatingTextPool.length; i++) {
+            const ft = floatingTextPool[i];
+            if (!ft.active) continue;
+            ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+            ctx.font = 'bold 14px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 3.2;
+            ctx.strokeText(ft.text, ft.x, ft.y);
+            ctx.fillStyle = ft.color;
+            ctx.fillText(ft.text, ft.x, ft.y);
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore(); // End World Space
+
+        // ====================================================================
+        // 3. FIXED TOP HUD & BOTTOM NAVIGATION BAR (Screen Space)
+        // ====================================================================
+        const hudGrad = ctx.createLinearGradient(0, 0, 0, 62);
+        hudGrad.addColorStop(0, '#0f172a');
+        hudGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = hudGrad;
+        ctx.fillRect(0, 0, LOGICAL_W, 62);
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 60, LOGICAL_W, 2.5);
+
+        // Capsule 1: IDLE CASH
+        drawRoundRect(10, 10, 134, 42, 21, '#090d16', '#334155', 2);
+        ctx.beginPath(); ctx.arc(31, 31, 14, 0, Math.PI * 2);
+        ctx.fillStyle = '#7c3aed'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('zZ', 31, 35);
+        ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 9px Inter, sans-serif';
+        ctx.fillText('IDLE CASH', 88, 24);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 13px Fredoka, sans-serif';
+        ctx.fillText(`${formatNum(estimateIdleCashPerSec())}/s`, 88, 41);
+
+        // Capsule 2: CASH & MULTIPLIER
+        const multTotal = getGlobalCashMult();
+        drawRoundRect(152, 10, 178, 42, 21, '#090d16', '#334155', 2);
+        ctx.beginPath(); ctx.arc(173, 31, 14, 0, Math.PI * 2);
+        ctx.fillStyle = '#eab308'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = INK; ctx.font = 'bold 15px Fredoka, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('$', 173, 36);
+        ctx.fillStyle = '#fde047'; ctx.font = 'bold 9px Inter, sans-serif';
+        ctx.fillText(`CASH (${multTotal.toFixed(1)}x)`, 248, 24);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 15px Fredoka, sans-serif';
+        ctx.fillText(formatNum(wState.cash), 248, 42);
+
+        // Capsule 3: DIAMONDS
+        drawRoundRect(338, 10, 122, 42, 21, '#090d16', '#334155', 2);
+        drawDiamondIcon(359, 31, 10, '#38bdf8');
+        ctx.fillStyle = '#7dd3fc'; ctx.font = 'bold 9px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('DIAMONDS', 410, 24);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px Fredoka, sans-serif';
+        ctx.fillText(formatNum(state.gems), 410, 42);
+
+        // Settings Gear Button
+        drawBevelButton(468, 10, 42, 42, 12, '#38bdf8', '#0284c7', INK);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('⚙', 489, 38);
+        registerHitbox('OPEN_SETTINGS', 468, 10, 42, 42);
+
+        // Sub-Header Status Pill (World + Day/Night Timer)
+        drawRoundRect(12, 67, LOGICAL_W - 24, 28, 14, 'rgba(15, 23, 42, 0.88)', '#334155', 1.8);
+        ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText(`🌍 ${wData.name} (${wData.mult}x)`, 24, 85);
+
+        ctx.textAlign = 'right';
+        if (state.isNight) {
+            ctx.fillStyle = '#facc15';
+            ctx.fillText(`🌙 NIGHT 2.5x • ${formatTime(state.nightTimer)}`, LOGICAL_W - 24, 85);
+        } else if (state.quizRushTimer > 0) {
+            ctx.fillStyle = '#4ade80';
+            ctx.fillText(`🧠 RUSH ${state.quizRushMult.toFixed(1)}x • ${formatTime(state.quizRushTimer)}`, LOGICAL_W - 24, 85);
+        } else {
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText(`☀️ DAY • 1/30 Night Roll: ${formatTime(state.dayRollTimer)}`, LOGICAL_W - 24, 85);
+        }
+
+        // Bottom 5-Button Navigation Bar
+        const navY = LOGICAL_H - 68;
+        ctx.fillStyle = 'rgba(9, 13, 22, 0.94)';
+        ctx.fillRect(0, navY - 8, LOGICAL_W, 76);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, navY - 8, LOGICAL_W, 2);
+
+        const navButtons = [
+            { action: 'OPEN_TOOLS', icon: '⛏️', label: 'TOOLS', top: '#38bdf8', bot: '#0369a1' },
+            { action: 'OPEN_WORLDS', icon: '🗺️', label: 'WORLDS', top: '#34d399', bot: '#047857' },
+            { action: 'OPEN_QUIZ', icon: '🧠', label: 'QUIZ (5Q)', top: '#facc15', bot: '#ca8a04' },
+            { action: 'OPEN_NOTES', icon: '📘', label: 'NOTES', top: '#a78bfa', bot: '#6d28d9' },
+            { action: 'ACTIVATE_BOOST', icon: '⚡', label: 'BOOST', top: '#fb7185', bot: '#be123c' }
+        ];
+        const btnW = 92, gap = 9, startX = 12;
+        navButtons.forEach((b, i) => {
+            const bx = startX + i * (btnW + gap);
+            drawBevelButton(bx, navY, btnW, 56, 14, b.top, b.bot, INK);
+            ctx.font = '19px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(b.icon, bx + btnW / 2, navY + 26);
+            ctx.font = 'bold 10.5px Inter, sans-serif';
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+            ctx.strokeText(b.label, bx + btnW / 2, navY + 46);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(b.label, bx + btnW / 2, navY + 46);
+            registerHitbox(b.action, bx, navY, btnW, 56);
+        });
+
+        ctx.restore();
+    }
+
+    // =========================================================================
+    // 10. INPUT HANDLING (Click, Tap & Smooth Vertical Scroll)
+    // =========================================================================
+    let pointerDown = false;
+    let pointerMoved = false;
+    let lastClientY = 0;
+
+    function clientToLogical(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: ((clientX - rect.left) / rect.width) * LOGICAL_W,
+            y: ((clientY - rect.top) / rect.height) * LOGICAL_H
+        };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+        pointerDown = true;
+        pointerMoved = false;
+        lastClientY = e.clientY;
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        if (!pointerDown) return;
+        const dy = e.clientY - lastClientY;
+        if (Math.abs(dy) > 4) pointerMoved = true;
+        lastClientY = e.clientY;
+        const scaleY = LOGICAL_H / canvas.getBoundingClientRect().height;
+        state.cameraY = Math.max(0, Math.min(state.maxCameraY, state.cameraY - dy * scaleY));
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+        if (!pointerDown) return;
+        pointerDown = false;
+        if (pointerMoved) return;
+        const pt = clientToLogical(e.clientX, e.clientY);
+        handleCanvasTap(pt.x, pt.y);
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.cameraY = Math.max(0, Math.min(state.maxCameraY, state.cameraY + e.deltaY * 0.55));
+    }, { passive: false });
+
+    function handleCanvasTap(lx, ly) {
+        for (let i = hitboxes.length - 1; i >= 0; i--) {
+            const hb = hitboxes[i];
+            if (lx >= hb.x && lx <= hb.x + hb.w && ly >= hb.y && ly <= hb.y + hb.h) {
+                executeAction(hb.action, hb.data, lx, ly);
+                return;
+            }
+        }
+    }
+
+    function executeAction(action, data, lx, ly) {
+        const wData = WORLDS[state.currentWorld];
+        const wState = state.worlds[state.currentWorld];
+
+        if (action === 'OPEN_SHAFT_UPGRADE') {
+            const shaft = wState.shafts[data];
+            const cost = getShaftUpgradeCost(shaft, wData.mult);
+            if (wState.cash >= cost) {
+                wState.cash -= cost;
+                shaft.level++;
+                state.shakeTime = 0.1;
+                AudioFX.upgrade();
+                spawnParticle(455, SHAFT_START_Y + data * SHAFT_SPACING + 50, '#38bdf8', 10);
+                if (shaft.level % 25 === 0) {
+                    spawnFloatingText(350, SHAFT_START_Y + data * SHAFT_SPACING + 30, `🎉 MILESTONE LV.${shaft.level}! 2x OUTPUT!`, '#4ade80');
+                }
+            } else {
+                AudioFX.wrong();
+                spawnFloatingText(lx, ly + state.cameraY, 'Need More Cash!', '#fb7185');
+            }
+        } else if (action === 'UNLOCK_SHAFT') {
+            const nextIdx = wState.shafts.length;
+            const cost = getNewShaftCost(nextIdx, wData.mult);
+            if (wState.cash >= cost) {
+                wState.cash -= cost;
+                wState.shafts.push(createShaft(nextIdx + 1));
+                state.shakeTime = 0.16;
+                AudioFX.upgrade();
+                spawnParticle(310, SHAFT_START_Y + nextIdx * SHAFT_SPACING + 40, '#4ade80', 14);
+            } else {
+                AudioFX.wrong();
+                spawnFloatingText(lx, ly + state.cameraY, 'Need More Cash!', '#fb7185');
+            }
+        } else if (action === 'ELEVATOR_BADGE') {
+            const cost = getElevatorUpgradeCost(wState.elevator, wData.mult);
+            if (wState.cash >= cost) {
+                wState.cash -= cost;
+                wState.elevator.level++;
+                AudioFX.upgrade();
+                spawnParticle(61, 175, '#38bdf8', 10);
+            } else if (!wState.elevator.hasManager) {
+                openManagerHireModal('ELEVATOR');
+            } else {
+                AudioFX.wrong();
+            }
+        } else if (action === 'WAREHOUSE_BADGE') {
+            const cost = getWarehouseUpgradeCost(wState.warehouse, wData.mult);
+            if (wState.cash >= cost) {
+                wState.cash -= cost;
+                wState.warehouse.level++;
+                AudioFX.upgrade();
+                spawnParticle(424, 175, '#38bdf8', 10);
+            } else if (!wState.warehouse.hasManager) {
+                openManagerHireModal('WAREHOUSE');
+            } else {
+                AudioFX.wrong();
+            }
+        } else if (action === 'SHAFT_MANAGER') {
+            const shaft = wState.shafts[data];
+            if (!shaft.hasManager) {
+                openManagerHireModal('SHAFT', data);
+            } else if (shaft.boostTimer <= 0 && shaft.cooldownTimer <= 0) {
+                shaft.boostTimer = 30;
+                shaft.cooldownTimer = 90;
+                AudioFX.upgrade();
+                spawnFloatingText(218, SHAFT_START_Y + data * SHAFT_SPACING + 30, shaft.managerType === 'TURNER' ? '💎 BEAM-TO-CASH ACTIVE!' : '⚡ 4x MINING FRENZY!', '#38bdf8');
+            } else {
+                AudioFX.click();
+            }
+        } else if (action === 'CLICK_SHAFT_MINER') {
+            const shaft = wState.shafts[data];
+            const m = shaft.miners[0];
+            if (m && m.state === 'IDLE') {
+                m.state = 'WALK_RIGHT';
+                AudioFX.click();
+            }
+        } else if (action === 'CLICK_ELEVATOR_CAR') {
+            const el = wState.elevator;
+            if (el.state === 'IDLE') {
+                let chosen = -1;
+                for (let i = wState.shafts.length - 1; i >= 0; i--) {
+                    if (wState.shafts[i].storedDiamonds >= 1) { chosen = i; break; }
+                }
+                if (chosen !== -1) {
+                    el.targetShaftIdx = chosen;
+                    el.targetY = SHAFT_START_Y + chosen * SHAFT_SPACING + 22;
+                    el.state = 'MOVING_DOWN';
+                    AudioFX.click();
+                }
+            }
+        } else if (action === 'CLICK_TRANSPORTER') {
+            const tr = wState.warehouse.transporter;
+            if (tr.state === 'IDLE' && wState.surfaceChute >= 1) {
+                tr.state = 'WALK_TO_CHUTE';
+                AudioFX.click();
+            }
+        } else if (action === 'RARE_SPECIMEN') {
+            state.specimen.active = false;
+            state.specimen.timer = 25;
+            AudioFX.correct();
+            startQuizRound();
+        } else if (action === 'OPEN_QUIZ') {
+            AudioFX.click();
+            startQuizRound();
+        } else if (action === 'OPEN_NOTES') {
+            AudioFX.click();
+            openStudyNotesModal();
+        } else if (action === 'OPEN_WORLDS') {
+            AudioFX.click();
+            openWorldsModal();
+        } else if (action === 'OPEN_TOOLS') {
+            AudioFX.click();
+            openToolsModal();
+        } else if (action === 'OPEN_SETTINGS') {
+            AudioFX.click();
+            openSettingsModal();
+        } else if (action === 'ACTIVATE_BOOST') {
+            activateAllReadyManagers();
+        }
+    }
+
+    function activateAllReadyManagers() {
+        const wState = state.worlds[state.currentWorld];
+        let activated = 0;
+        wState.shafts.forEach(s => {
+            if (s.hasManager && s.boostTimer <= 0 && s.cooldownTimer <= 0) {
+                s.boostTimer = 30;
+                s.cooldownTimer = 90;
+                activated++;
+            }
+        });
+        if (wState.elevator.hasManager && wState.elevator.boostTimer <= 0 && wState.elevator.cooldownTimer <= 0) {
+            wState.elevator.boostTimer = 30;
+            wState.elevator.cooldownTimer = 90;
+            activated++;
+        }
+        if (wState.warehouse.hasManager && wState.warehouse.boostTimer <= 0 && wState.warehouse.cooldownTimer <= 0) {
+            wState.warehouse.boostTimer = 30;
+            wState.warehouse.cooldownTimer = 90;
+            activated++;
+        }
+        if (activated > 0) {
+            AudioFX.upgrade();
+            state.shakeTime = 0.15;
+            spawnFloatingText(LOGICAL_W / 2, 160, `⚡ ACTIVATED ${activated} SUPER MANAGER(S)!`, '#facc15');
+        } else {
+            AudioFX.click();
+            spawnFloatingText(LOGICAL_W / 2, 160, 'Hire or wait for Manager Cooldowns!', '#94a3b8');
+        }
+    }
+
+    // =========================================================================
+    // 11. MODAL SYSTEM (5-Question Fisher-Yates Quiz, Notes, Worlds, Tools)
+    // =========================================================================
+    const modalBackdrop = document.getElementById('modalBackdrop');
+    const modalIcon = document.getElementById('modalIcon');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalBody = document.getElementById('modalBody');
+    document.getElementById('modalCloseBtn').onclick = closeModal;
+
+    function openModal(icon, title, htmlContent) {
+        modalIcon.textContent = icon;
+        modalTitle.textContent = title;
+        modalBody.innerHTML = htmlContent;
+        modalBackdrop.classList.remove('hidden');
+    }
+
+    function closeModal() {
+        modalBackdrop.classList.add('hidden');
+        AudioFX.click();
+    }
+
+    function shuffleArray(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+    }
+
+    function startQuizRound() {
+        const unmastered = RAW_QUESTIONS.map((_, idx) => idx).filter(idx => !state.masteredIds.includes(idx));
+        const mastered = RAW_QUESTIONS.map((_, idx) => idx).filter(idx => state.masteredIds.includes(idx));
+        shuffleArray(unmastered);
+        shuffleArray(mastered);
+        const pool = [...unmastered, ...mastered].slice(0, 5);
+
+        state.quizSession = {
+            indices: pool,
+            step: 0,
+            score: 0,
+            earnedCash: 0,
+            earnedGems: 0
+        };
+        renderQuizStep();
+    }
+
+    function renderQuizStep() {
+        const qs = state.quizSession;
+        if (!qs) return;
+
+        if (qs.step >= qs.indices.length) {
+            const rushMult = 1.5 + qs.score * 0.3;
+            if (qs.score > 0) {
+                state.quizRushTimer = 60;
+                state.quizRushMult = Math.max(state.quizRushMult, rushMult);
+            }
+            saveGame();
+            openModal('🏆', '5-Question Quiz Complete!', `
+                <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-4 text-center space-y-2">
+                    <div class="text-xs uppercase tracking-wider text-sky-400 font-bold">Worksheet Mastery Progress: ${state.masteredIds.length} / ${RAW_QUESTIONS.length}</div>
+                    <div class="font-game text-3xl font-bold text-amber-300">${qs.score} / 5 Correct</div>
+                    <p class="text-slate-300 text-xs">Every question shuffled A/B/C/D options randomly via Fisher-Yates to test true diamond industry knowledge.</p>
+                    <div class="grid grid-cols-3 gap-2 pt-2">
+                        <div class="bg-slate-900 rounded-lg p-2 border border-slate-700">
+                            <div class="text-[10px] text-slate-400">CASH WON</div>
+                            <div class="font-bold text-emerald-400">+$${formatNum(qs.earnedCash)}</div>
+                        </div>
+                        <div class="bg-slate-900 rounded-lg p-2 border border-slate-700">
+                            <div class="text-[10px] text-slate-400">DIAMONDS</div>
+                            <div class="font-bold text-sky-400">+${qs.earnedGems} 💎</div>
+                        </div>
+                        <div class="bg-slate-900 rounded-lg p-2 border border-slate-700">
+                            <div class="text-[10px] text-slate-400">60s RUSH</div>
+                            <div class="font-bold text-amber-300">${rushMult.toFixed(1)}x</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button id="quizAgainBtn" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow">Next 5 Questions</button>
+                    <button id="quizDoneBtn" class="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold shadow">Back to Mine</button>
+                </div>
+            `);
+            document.getElementById('quizAgainBtn').onclick = () => { AudioFX.click(); startQuizRound(); };
+            document.getElementById('quizDoneBtn').onclick = closeModal;
+            return;
+        }
+
+        const qIdx = qs.indices[qs.step];
+        const qObj = RAW_QUESTIONS[qIdx];
+
+        const choices = qObj.a.map((text, origIdx) => ({ text, isCorrect: origIdx === qObj.c }));
+        shuffleArray(choices);
+
+        const letters = ['A', 'B', 'C', 'D'];
+        const optionsHtml = choices.map((ch, idx) => `
+            <button data-correct="${ch.isCorrect ? '1' : '0'}" class="quiz-opt w-full text-left p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border-2 border-slate-700 transition flex items-start gap-2.5">
+                <span class="w-6 h-6 rounded-lg bg-sky-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">${letters[idx]}</span>
+                <span class="text-slate-100 font-medium leading-snug">${ch.text}</span>
+            </button>
+        `).join('');
+
+        openModal('🧠', `Question ${qs.step + 1} / 5`, `
+            <div class="flex items-center justify-between text-xs text-slate-400">
+                <span class="px-2 py-0.5 rounded-full bg-indigo-950 border border-indigo-700 text-indigo-300 font-semibold">${qObj.col}</span>
+                <span>Mastered: <strong class="text-sky-400">${state.masteredIds.length}/${RAW_QUESTIONS.length}</strong></span>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 font-semibold text-base text-white leading-snug">
+                ${qObj.q}
+            </div>
+            <div id="quizOptionsWrap" class="space-y-2">${optionsHtml}</div>
+            <div id="quizFeedback" class="hidden p-2.5 rounded-xl text-center font-bold text-xs"></div>
+        `);
+
+        let answered = false;
+        document.querySelectorAll('.quiz-opt').forEach(btn => {
+            btn.onclick = () => {
+                if (answered) return;
+                answered = true;
+                const isRight = btn.getAttribute('data-correct') === '1';
+                const fb = document.getElementById('quizFeedback');
+                fb.classList.remove('hidden');
+
+                document.querySelectorAll('.quiz-opt').forEach(other => {
+                    if (other.getAttribute('data-correct') === '1') {
+                        other.classList.remove('bg-slate-800', 'border-slate-700');
+                        other.classList.add('bg-emerald-900/80', 'border-emerald-400');
+                    }
+                });
+
+                if (isRight) {
+                    AudioFX.correct();
+                    qs.score++;
+                    const wData = WORLDS[state.currentWorld];
+                    const wState = state.worlds[state.currentWorld];
+                    const cashReward = Math.max(40 * wData.mult, Math.floor(wState.cash * 0.25 + 65 * wData.mult));
+                    const gemReward = 15;
+                    wState.cash += cashReward;
+                    state.gems += gemReward;
+                    qs.earnedCash += cashReward;
+                    qs.earnedGems += gemReward;
+                    if (!state.masteredIds.includes(qIdx)) state.masteredIds.push(qIdx);
+
+                    fb.classList.add('bg-emerald-950', 'text-emerald-300', 'border', 'border-emerald-600');
+                    fb.textContent = `✅ Correct! +$${formatNum(cashReward)} & +${gemReward} Diamonds!`;
+                } else {
+                    AudioFX.wrong();
+                    btn.classList.remove('bg-slate-800', 'border-slate-700');
+                    btn.classList.add('bg-rose-900/80', 'border-rose-500');
+                    fb.classList.add('bg-rose-950', 'text-rose-300', 'border', 'border-rose-600');
+                    fb.textContent = '❌ Not quite — check the highlighted right answer!';
+                }
+
+                setTimeout(() => {
+                    qs.step++;
+                    renderQuizStep();
+                }, 1150);
+            };
+        });
+    }
+
+    function openStudyNotesModal() {
+        openModal('📘', 'Diamond Industry Study Sheet', `
+            <div class="text-xs text-slate-300 bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 flex items-center justify-between">
+                <span>Curriculum Mastery:</span>
+                <span class="font-bold text-sky-400">${state.masteredIds.length} / ${RAW_QUESTIONS.length} Questions Mastered</span>
+            </div>
+            <div class="space-y-2.5">
+                <div class="p-3 rounded-xl bg-sky-950/60 border border-sky-700/70">
+                    <h3 class="font-bold text-sky-300 mb-1">1. How is the product produced and consumed?</h3>
+                    <ul class="list-disc list-inside text-xs text-slate-200 space-y-1">
+                        <li>Formed <strong>1–3 billion years ago</strong> under <strong>high pressure and high temperature</strong> inside the Earth's mantle.</li>
+                        <li>Extracted via <strong>large surface mines</strong> (open-pit) and deep <strong>underground mines</strong>.</li>
+                        <li>Top producers: <strong>Russia, Canada, and South Africa</strong>.</li>
+                        <li>Consumed as fine <strong>jewelry</strong> and <strong>industrial cutting/drilling tools</strong>.</li>
+                    </ul>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-950/60 border border-amber-700/70">
+                    <h3 class="font-bold text-amber-300 mb-1">2. Social, Environmental & Economic Impacts</h3>
+                    <ul class="list-disc list-inside text-xs text-slate-200 space-y-1">
+                        <li><strong>Social:</strong> <em>Conflict</em> (conflict/blood diamonds financing war & community displacement).</li>
+                        <li><strong>Environmental:</strong> <em>Water pollution</em> from chemical/sediment runoff & massive open-pit land scars.</li>
+                        <li><strong>Economic:</strong> <em>National wealth</em> (export taxes/royalties) and <em>global jobs</em> across mining, cutting & retail.</li>
+                    </ul>
+                </div>
+                <div class="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/70">
+                    <h3 class="font-bold text-emerald-300 mb-1">3. Approaches & Organisations Limiting Impacts</h3>
+                    <ul class="list-disc list-inside text-xs text-slate-200 space-y-1">
+                        <li><strong>Repurposed Jewelry:</strong> Reusing existing diamonds to eliminate new excavation.</li>
+                        <li><strong>Ethical Business Practices:</strong> Supply chain traceability & certifications (e.g., Kimberley Process, Responsible Jewellery Council).</li>
+                        <li><strong>Labour Rights & Human Rights:</strong> Fair wages, safe mines, and zero forced or child labour.</li>
+                    </ul>
+                </div>
+            </div>
+        `);
+    }
+
+    function openWorldsModal() {
+        const rows = WORLDS.map((w, idx) => {
+            const unlocked = state.unlockedWorlds[idx];
+            const isCurrent = state.currentWorld === idx;
+            const wCash = state.worlds[idx].cash;
+            const currentCash = state.worlds[state.currentWorld].cash;
+            const canUnlock = !unlocked && currentCash >= w.unlockCost;
+
+            let actionBtn = '';
+            if (isCurrent) {
+                actionBtn = `<span class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs">ACTIVE</span>`;
+            } else if (unlocked) {
+                actionBtn = `<button data-travel="${idx}" class="world-btn px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">TRAVEL</button>`;
+            } else {
+                actionBtn = `<button data-unlock="${idx}" class="world-btn px-3 py-1.5 rounded-lg ${canUnlock ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-slate-700 text-slate-400'} font-bold text-xs">UNLOCK $${formatNum(w.unlockCost)}</button>`;
+            }
+
+            return `
+                <div class="p-3 rounded-xl bg-slate-800 border ${isCurrent ? 'border-emerald-400' : 'border-slate-700'} flex items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-white">${w.name} <span class="text-xs text-sky-400">(${w.country} • ${w.mult}x)</span></div>
+                        <div class="text-xs text-slate-300 mt-0.5">${w.desc}</div>
+                        ${unlocked ? `<div class="text-[11px] text-amber-300 mt-1">Vault Balance: $${formatNum(wCash)}</div>` : ''}
+                    </div>
+                    <div class="shrink-0">${actionBtn}</div>
+                </div>
+            `;
+        }).join('');
+
+        openModal('🗺️', 'Global Diamond Worlds', rows);
+
+        document.querySelectorAll('.world-btn').forEach(btn => {
+            btn.onclick = () => {
+                const travelIdx = btn.getAttribute('data-travel');
+                const unlockIdx = btn.getAttribute('data-unlock');
+                if (travelIdx !== null) {
+                    state.currentWorld = Number(travelIdx);
+                    state.cameraY = 0;
+                    AudioFX.upgrade();
+                    openWorldsModal();
+                } else if (unlockIdx !== null) {
+                    const idx = Number(unlockIdx);
+                    const cost = WORLDS[idx].unlockCost;
+                    if (state.worlds[state.currentWorld].cash >= cost) {
+                        state.worlds[state.currentWorld].cash -= cost;
+                        state.unlockedWorlds[idx] = true;
+                        state.currentWorld = idx;
+                        state.cameraY = 0;
+                        AudioFX.upgrade();
+                        openWorldsModal();
+                    } else {
+                        AudioFX.wrong();
+                    }
+                }
+            };
+        });
+    }
+
+    function openToolsModal() {
+        const wState = state.worlds[state.currentWorld];
+        const rows = TOOL_DEFS.map(t => {
+            const lvl = state.tools[t.key];
+            const cost = Math.floor(t.baseCost * Math.pow(t.mult, lvl - 1));
+            const canAfford = wState.cash >= cost;
+            return `
+                <div class="p-3 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-between gap-2">
+                    <div class="flex items-start gap-2.5">
+                        <span class="text-2xl">${t.icon}</span>
+                        <div>
+                            <div class="font-bold text-white">${t.name} <span class="text-xs text-sky-400">Lv.${lvl}</span></div>
+                            <div class="text-xs text-slate-300">${t.desc}</div>
+                        </div>
+                    </div>
+                    <button data-tool="${t.key}" class="tool-buy-btn shrink-0 px-3 py-2 rounded-xl ${canAfford ? 'bg-sky-500 hover:bg-sky-400 text-slate-950' : 'bg-slate-700 text-slate-400'} font-bold text-xs">
+                        $${formatNum(cost)}
+                    </button>
+                </div>
+            `;
+        }).join('');
+
+        openModal('⛏️', 'Tool & Equipment Workshop', `
+            <p class="text-xs text-slate-300">Tool upgrades permanently boost your mining operation across all 4 global worlds!</p>
+            ${rows}
+        `);
+
+        document.querySelectorAll('.tool-buy-btn').forEach(btn => {
+            btn.onclick = () => {
+                const key = btn.getAttribute('data-tool');
+                const def = TOOL_DEFS.find(d => d.key === key);
+                const lvl = state.tools[key];
+                const cost = Math.floor(def.baseCost * Math.pow(def.mult, lvl - 1));
+                if (wState.cash >= cost) {
+                    wState.cash -= cost;
+                    state.tools[key]++;
+                    AudioFX.upgrade();
+                    openToolsModal();
+                } else {
+                    AudioFX.wrong();
+                }
+            };
+        });
+    }
+
+    function openManagerHireModal(role, shaftIdx = 0) {
+        const wData = WORLDS[state.currentWorld];
+        const wState = state.worlds[state.currentWorld];
+        let title = '', desc = '', cost = 0;
+
+        if (role === 'ELEVATOR') {
+            title = 'Lee Vatori (Elevator Super Manager)';
+            desc = 'Automates the Elevator continuously + Active Skill: 3x Lift Speed for 30s.';
+            cost = 60 * wData.mult;
+        } else if (role === 'WAREHOUSE') {
+            title = 'Mark (Warehouse Super Manager)';
+            desc = 'Automates Surface Transport continuously + Active Skill: 3x Load & Speed for 30s.';
+            cost = 60 * wData.mult;
+        } else {
+            const shaft = wState.shafts[shaftIdx];
+            const isTurner = shaft.managerType === 'TURNER';
+            title = isTurner ? `Turner (Shaft ${shaft.number} Super Manager)` : `Blingsley (Shaft ${shaft.number} Super Manager)`;
+            desc = isTurner
+                ? 'Automates Shaft Miners + Active Skill: Beams mined diamonds directly to Cash for 30s!'
+                : 'Automates Shaft Miners + Active Skill: 4x Mining Speed Frenzy for 30s!';
+            cost = Math.floor(40 * Math.pow(3.5, shaftIdx) * wData.mult);
+        }
+
+        const canAfford = wState.cash >= cost;
+        openModal('👔', 'Hire Super Manager', `
+            <div class="p-3.5 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+                <div class="font-bold text-base text-amber-300">${title}</div>
+                <p class="text-xs text-slate-300">${desc}</p>
+            </div>
+            <button id="confirmHireBtn" class="w-full py-3 rounded-xl ${canAfford ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-400'} font-bold">
+                Hire Manager ($${formatNum(cost)})
+            </button>
+        `);
+
+        document.getElementById('confirmHireBtn').onclick = () => {
+            if (!canAfford) { AudioFX.wrong(); return; }
+            wState.cash -= cost;
+            if (role === 'ELEVATOR') wState.elevator.hasManager = true;
+            else if (role === 'WAREHOUSE') wState.warehouse.hasManager = true;
+            else wState.shafts[shaftIdx].hasManager = true;
+            AudioFX.upgrade();
+            closeModal();
+        };
+    }
+
+    function openSettingsModal() {
+        openModal('⚙️', 'Settings & Day/Night Cycle', `
+            <div class="p-3 rounded-xl bg-slate-800 border border-slate-700 space-y-1.5 text-xs">
+                <div class="font-bold text-amber-300">🌙 Starlight Night Cycle Rules</div>
+                <p class="text-slate-300">Every <strong>5 minutes (300s)</strong>, the game rolls a <strong>1-in-30 chance</strong> to trigger <strong>Starlight Night</strong> for <strong>2 minutes 30 seconds (150s)</strong>—granting glowing ores and <strong>2.5x Cash & Ore</strong>!</p>
+                <div class="pt-1 text-sky-400 font-semibold">
+                    Status: ${state.isNight ? `STARLIGHT NIGHT (${formatTime(state.nightTimer)} left)` : `DAYLIGHT (Next 1/30 roll in ${formatTime(state.dayRollTimer)})`}
+                </div>
+            </div>
+            <button id="testNightBtn" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">
+                🌙 Trigger Starlight Night (2m 30s Test)
+            </button>
+            <button id="toggleAudioBtn" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold">
+                ${AudioFX.isMuted() ? '🔇 Unmute Sound Effects' : '🔊 Mute Sound Effects'}
+            </button>
+            <button id="saveNowBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">
+                💾 Save Game Progress
+            </button>
+        `);
+
+        document.getElementById('testNightBtn').onclick = () => {
+            triggerStarlightNight();
+            closeModal();
+        };
+        document.getElementById('toggleAudioBtn').onclick = () => {
+            AudioFX.toggleMute();
+            openSettingsModal();
+        };
+        document.getElementById('saveNowBtn').onclick = () => {
+            saveGame();
+            AudioFX.correct();
+            closeModal();
+        };
+    }
+
+    function showOfflineModal(sec, earned) {
+        openModal('💤', 'Welcome Back, Tycoon!', `
+            <div class="p-4 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-2">
+                <div class="text-xs text-slate-400">Your managers kept mining while you were away for <strong>${formatTime(sec)}</strong>!</div>
+                <div class="font-game text-3xl font-bold text-emerald-400">+$${formatNum(earned)}</div>
+            </div>
+            <button id="collectOfflineBtn" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+                Collect Idle Cash!
+            </button>
+        `);
+        document.getElementById('collectOfflineBtn').onclick = closeModal;
+    }
+
+    // =========================================================================
+    // 12. MAIN REQUESTANIMATIONFRAME LOOP & AUTO-SAVE
+    // =========================================================================
+    let lastTime = performance.now();
+    let saveTimer = 0;
+
+    function gameLoop(now) {
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const dt = Math.min(0.05, Math.max(0, rawDt));
+
+        updateSimulation(dt);
+        render();
+
+        saveTimer += dt;
+        if (saveTimer >= 15) {
+            saveTimer = 0;
+            saveGame();
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener('load', () => {
+        loadGame();
+        requestAnimationFrame((now) => {
+            lastTime = now;
+            gameLoop(now);
+        });
+    });
+})();
+</script>
+</body>
+</html>
